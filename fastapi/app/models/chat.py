@@ -23,7 +23,9 @@ class Message(Base):
     sentByParticipantId: Mapped[UUID] = mapped_column("sentbyparticipantid", ForeignKey("participants.id"), nullable=False, quote=False)
     sentByParticipant: Mapped["Participant"] = relationship("Participant", foreign_keys=[sentByParticipantId], back_populates="messagesSent")
     
-    readOn: Mapped[datetime | None] = mapped_column("seenon", DateTime, nullable=True, quote=False, index=True)
+    # The column used to be named seenon (a #420 leftover); renamed to readon
+    # so it shares the verb with readbyparticipantid.
+    readOn: Mapped[datetime | None] = mapped_column("readon", DateTime, nullable=True, quote=False, index=True)
 
     readByParticipantId: Mapped[UUID] = mapped_column("readbyparticipantid", ForeignKey("participants.id"), nullable=True, quote=False)
     readByParticipant: Mapped["Participant"] = relationship("Participant", foreign_keys=[readByParticipantId], back_populates="messagesRead")
