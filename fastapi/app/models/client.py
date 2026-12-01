@@ -38,6 +38,11 @@ class Client(Base):
     createdOn: Mapped[DateTime] = mapped_column("createdon", DateTime, default=lambda _: datetime.now(timezone.utc), server_default=text("(current_timestamp at time zone 'utc')"), nullable=False, quote=False)
     anonymised: Mapped[bool] = mapped_column("anonymised", Boolean, default=False, nullable=False, quote=False, server_default=text("FALSE"))
 
+    # #515 E-7: the client's opt-out toggle for the "we replied" chat nudge
+    # emails. Default on — a client must explicitly switch it off to stop
+    # receiving them; everything else about the client is unchanged.
+    emailNotificationsEnabled: Mapped[bool] = mapped_column("emailnotificationsenabled", Boolean, nullable=False, default=True, server_default=text("TRUE"), quote=False)
+
     participantId: Mapped[UUID] = mapped_column("participantid", ForeignKey("participants.id"), nullable=True, quote=False)
     participant: Mapped["Participant"] = relationship("Participant", back_populates="client")
 
