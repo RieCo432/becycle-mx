@@ -207,7 +207,14 @@ const conversationTitle = computed(() => {
 function getUnreadMessages() {
   return props.conversation.messages
     .filter((m) => !props.mySide(m))
-    .filter((m) => !m.readOn);
+    // A message counts as read only once BOTH indicators are set. They are
+    // normally written together (the mark_read handler sets readOn and
+    // readByParticipantId in one commit, and the ws frame updates both), but a
+    // row written out-of-band could carry just one: e.g. readOn set with
+    // readByParticipantId null is a dead-end the picker badge
+    // (!m.readByParticipantId) can never clear on its own, so treat a missing
+    // indicator as "unread" and let mark_read rewrite both columns to heal it.
+    .filter((m) => !m.readOn || !m.readByParticipantId);
 }
 
 </script>
