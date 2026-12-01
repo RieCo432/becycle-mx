@@ -22,11 +22,16 @@ async def get_client_me(client: Annotated[models.Client, Depends(dep.get_current
 
 @clients_me.patch("/clients/me")
 async def update_client_me(
-        new_names: schemas.ClientChangeName,
+        new_details: schemas.ClientUpdate,
         client: Annotated[models.Client, Depends(dep.get_current_client)],
         db: Session = Depends(dep.get_db)) -> schemas.Client:
 
-    client = crud.update_client(db=db, client_id=client.id, new_first_name=new_names.firstName, new_last_name=new_names.lastName)
+    client = crud.update_client(
+        db=db,
+        client_id=client.id,
+        new_first_name=new_details.firstName,
+        new_last_name=new_details.lastName,
+        new_email_notifications_enabled=new_details.emailNotificationsEnabled)
 
     return client
 
