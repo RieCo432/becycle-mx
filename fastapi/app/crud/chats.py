@@ -3,7 +3,7 @@ import time
 from asyncio import sleep
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4, UUID
 
 from pydantic import TypeAdapter
@@ -119,6 +119,100 @@ def get_conversations(db: Session) -> list[schemas.Conversation]:
             )
 
     return client_conversations
+
+
+def send_unread_reply_reminders(db: Session) -> None:
+    """#515: nudge clients whose latest staff/AI chat reply has sat unread.
+
+    The recurring scan the in-app scheduler runs every minute (see
+    app/scheduler.py). For each client-owned conversation whose LATEST
+    staff/AI message is unread by the client, at least
+    CHAT_REPLY_EMAIL_UNREAD_THRESHOLD_MINUTES old (default 15), and not yet
+    notified, send one coalesced email covering the client's currently
+    unread replies (E-2), then stamp that latest message's notified flag so
+    the same reply is never re-sent — a later reply is a fresh, unflagged
+    message and can trigger its own nudge.
+
+    Opted-out clients get nothing (E-7); staff-initiated conversations have
+    no client to email (E-6). Best-effort (E-5): the email stack swallows
+    its own send failures; the flag is set after the send attempt either
+    way — at-most-once is the requirement, so a failed send is not retried.
+    """
+    threshold_minutes = int(os.environ['CHAT_REPLY_EMAIL_UNREAD_THRESHOLD_MINUTES'])
+
+    nudged = 0
+    # Client-owned conversations: the initiating participant has a client
+    # (via clients.participantid) and no user (via users.participantid) —
+    # the same test get_conversations uses for the staff list, in SQL.
+    for conversation in db.scalars(
+        select(models.Conversation)
+        .join(models.Participant, models.Conversation.initiatorParticipantId == models.Participant.id)
+        .join(models.Client, models.Client.participantId == models.Participant.id)
+        .outerjoin(models.User, models.User.participantId == models.Participant.id)
+        .where(models.User.id.is_(None))
+    ):
+        client = conversation.initiatorParticipant.client
+        # E-6/E-7: only client-owned conversations with an address, and only
+        # clients who have not opted out.
+        if client.emailNotificationsEnabled is False or not client.emailAddress:
+            continue
+        client_participant_id = conversation.initiatorParticipantId
+
+        # The conversation's latest staff/AI message — anything the client
+        # did not send themselves (the assistant and volunteers both send as
+        # other participants).
+        latest_reply = db.scalar(
+            select(models.Message)
+            .where(models.Message.conversationId == conversation.id)
+            .where(models.Message.sentByParticipantId != client_participant_id)
+            .order_by(models.Message.sentOn.desc(), models.Message.id.desc())
+            .limit(1)
+        )
+        if latest_reply is None:
+            continue
+        # E-2: already covered by a nudge email -> never re-sent.
+        if latest_reply.notifiedOn is not None:
+            continue
+        # E-1: the client has already read it (NULL readBy = nobody has, yet).
+        if latest_reply.readByParticipantId == client_participant_id:
+            continue
+        # E-1/E-8: old enough to nudge. SQL-side compare with aware UTC — the
+        # house pattern (see send_expiry_emails' grace-period scans in
+        # crud/contracts.py) — so it is correct whatever the DB's timezone.
+        old_enough = db.scalar(
+            select(func.count())
+            .select_from(models.Message)
+            .where(models.Message.id == latest_reply.id)
+            .where(models.Message.sentOn <= datetime.now(timezone.utc) - timedelta(minutes=threshold_minutes))
+        )
+        if old_enough != 1:
+            continue
+
+        # E-2: coalesced — the email covers every reply in this conversation
+        # the client has not read yet (NULL readBy included), oldest first.
+        replies = db.scalars(
+            select(models.Message)
+            .where(models.Message.conversationId == conversation.id)
+            .where(models.Message.sentByParticipantId != client_participant_id)
+            .where(or_(models.Message.readByParticipantId.is_(None), models.Message.readByParticipantId != client_participant_id))
+            .order_by(models.Message.sentOn.asc(), models.Message.id.asc())
+        ).all()
+
+        try:
+            client.send_unread_reply_reminder(replies=replies)
+        except Exception as e:
+            # Best-effort (E-5): one client's failure must not stop the rest.
+            print(f"chat reply nudge: send failed for client {client.id} (ignored): {e!r}")
+            continue
+
+        # E-2: stamp the flag once the send attempt is done (success or
+        # swallowed failure alike — a reply is notified at most once).
+        latest_reply.notifiedOn = datetime.now(timezone.utc)
+        db.commit()
+        nudged += 1
+
+    if nudged:
+        print(f"chat reply nudge: {nudged} client(s) notified of unread chat replies")
 
 
 def get_participant_by_token(db: Session, token: str) -> models.Participant | None:

@@ -22,7 +22,9 @@ import app.scheduler as scheduler
 # As the cron jobs are migrated in-app (see app/scheduler.py), they join
 # this list - one Job each, no other wiring needed.
 PERIODIC_JOBS = [
-    scheduler.Job(name="stub", interval_seconds=60, func=scheduler.stub_tick),
+    # #515: nudge clients whose latest chat reply has sat unread for the
+    # configured threshold (CHAT_REPLY_EMAIL_UNREAD_THRESHOLD_MINUTES).
+    scheduler.Job(name="chat-reply-nudge", interval_seconds=60, func=crud.send_unread_reply_reminders),
 ]
 
 

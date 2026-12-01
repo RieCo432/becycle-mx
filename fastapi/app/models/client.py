@@ -46,6 +46,25 @@ class Client(Base):
     participantId: Mapped[UUID] = mapped_column("participantid", ForeignKey("participants.id"), nullable=True, quote=False)
     participant: Mapped["Participant"] = relationship("Participant", back_populates="client")
 
+    def send_unread_reply_reminder(self, replies: List["Message"]) -> bool:
+        """#515 E-1..E-4: the "we replied" chat nudge email.
+
+        The client's currently-unread chat replies in full, with a link back
+        to their chat. Attributed to the workshop using the org's configured
+        name (never an individual person, never a hardcoded shop), consistent
+        with the #511 AI disclosure. Mirrors the existing send_*_email
+        pattern; best-effort — the email stack swallows its own failures.
+        """
+        email_html_content = services.email_helpers.render_template(template_name="chat_reply", client=self, replies=replies)
+        # #515 decision: subject is "{org} replied to your message", where
+        # {org} is the org's common name from the env config (resolves to
+        # BECYCLE for this shop) — never hardcoded (multi-org rule).
+        return services.email_helpers.send_email(
+            destination=self.emailAddress,
+            subject=f"{os.environ['COMMON_NAME']} replied to your message",
+            content=email_html_content
+        )
+
     def __eq_dict__(self, other: dict):
         return all([
             str(self.id) == str(other.get("id")),
