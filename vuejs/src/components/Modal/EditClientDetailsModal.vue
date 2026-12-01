@@ -2,7 +2,8 @@
 import Modal from '@/components/Modal/Modal.vue';
 import Button from '@/components/Button/index.vue';
 import TextInput from '@/components/TextInput/index.vue';
-import {toRef} from 'vue';
+import Switch from '@/components/Switch';
+import {ref, toRef} from 'vue';
 import * as yup from 'yup';
 import {useField, useForm} from 'vee-validate';
 import requests from '@/requests';
@@ -12,7 +13,7 @@ const toast = useToast();
 
 export default {
   name: 'EditClientDetailsModal',
-  components: {TextInput, Button, Modal},
+  components: {TextInput, Button, Modal, Switch},
   setup(props, context) {
     const closeModal = toRef(props, 'closeModal');
     const client = toRef(props, 'client');
@@ -40,11 +41,16 @@ export default {
     const {value: firstName, errorMessage: firstNameError} = useField('firstName');
     const {value: lastName, errorMessage: lastNameError} = useField('lastName');
 
+    // #515 E-7: the client's "we replied" chat nudge opt-out, editable by
+    // staff as well as the client. Defaults to on until the client loads.
+    const emailNotificationsEnabled = ref(true);
+
     const submitChangeDetails = handleSubmit(() => {
       requests.patchClientChangeDetails(client.value.id, {
         firstName: firstName.value,
         lastName: lastName.value,
         emailAddress: emailAddress.value,
+        emailNotificationsEnabled: emailNotificationsEnabled.value,
       }).then((response) => {
         toast.success('Client Details updated', {timeout: 2000});
         context.emit('clientDetailsUpdated', response.data);
@@ -54,6 +60,7 @@ export default {
         lastName.value = client.value.lastName;
         emailAddress.value = client.value.emailAddress;
         confirmEmailAddress.value = client.value.emailAddress;
+        emailNotificationsEnabled.value = client.value.emailNotificationsEnabled ?? true;
       }).finally(() => {
         closeModal.value();
       });
@@ -68,6 +75,7 @@ export default {
       emailAddressError,
       confirmEmailAddress,
       confirmEmailAddressError,
+      emailNotificationsEnabled,
       submitChangeDetails,
     };
   },
@@ -93,6 +101,7 @@ export default {
     this.lastName = this.client.lastName;
     this.emailAddress = this.client.emailAddress;
     this.confirmEmailAddress = this.client.emailAddress;
+    this.emailNotificationsEnabled = this.client.emailNotificationsEnabled ?? true;
   },
 };
 </script>
@@ -139,6 +148,13 @@ export default {
               name="confirmEmailAddress"
               v-model="confirmEmailAddress"
               :error="confirmEmailAddressError"
+          />
+        </div>
+        <div class="col-span-full">
+          <Switch
+              label="Email this client when we reply to their chat"
+              name="emailNotificationsEnabled"
+              v-model="emailNotificationsEnabled"
           />
         </div>
         <div class="col-span-12">

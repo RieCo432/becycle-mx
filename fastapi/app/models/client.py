@@ -38,8 +38,32 @@ class Client(Base):
     createdOn: Mapped[DateTime] = mapped_column("createdon", DateTime, default=lambda _: datetime.now(timezone.utc), server_default=text("(current_timestamp at time zone 'utc')"), nullable=False, quote=False)
     anonymised: Mapped[bool] = mapped_column("anonymised", Boolean, default=False, nullable=False, quote=False, server_default=text("FALSE"))
 
+    # #515 E-7: the client's opt-out toggle for the "we replied" chat nudge
+    # emails. Default on — a client must explicitly switch it off to stop
+    # receiving them; everything else about the client is unchanged.
+    emailNotificationsEnabled: Mapped[bool] = mapped_column("emailnotificationsenabled", Boolean, nullable=False, default=True, server_default=text("TRUE"), quote=False)
+
     participantId: Mapped[UUID] = mapped_column("participantid", ForeignKey("participants.id"), nullable=True, quote=False)
     participant: Mapped["Participant"] = relationship("Participant", back_populates="client")
+
+    def send_unread_reply_reminder(self, replies: List["Message"]) -> bool:
+        """#515 E-1..E-4: the "we replied" chat nudge email.
+
+        The client's currently-unread chat replies in full, with a link back
+        to their chat. Attributed to the workshop using the org's configured
+        name (never an individual person, never a hardcoded shop), consistent
+        with the #511 AI disclosure. Mirrors the existing send_*_email
+        pattern; best-effort — the email stack swallows its own failures.
+        """
+        email_html_content = services.email_helpers.render_template(template_name="chat_reply", client=self, replies=replies)
+        # #515 decision: subject is "{org} replied to your message", where
+        # {org} is the org's common name from the env config (resolves to
+        # BECYCLE for this shop) — never hardcoded (multi-org rule).
+        return services.email_helpers.send_email(
+            destination=self.emailAddress,
+            subject=f"{os.environ['COMMON_NAME']} replied to your message",
+            content=email_html_content
+        )
 
     def __eq_dict__(self, other: dict):
         return all([

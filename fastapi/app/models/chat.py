@@ -23,7 +23,9 @@ class Message(Base):
     sentByParticipantId: Mapped[UUID] = mapped_column("sentbyparticipantid", ForeignKey("participants.id"), nullable=False, quote=False)
     sentByParticipant: Mapped["Participant"] = relationship("Participant", foreign_keys=[sentByParticipantId], back_populates="messagesSent")
     
-    readOn: Mapped[datetime | None] = mapped_column("seenon", DateTime, nullable=True, quote=False, index=True)
+    # The column used to be named seenon (a #420 leftover); renamed to readon
+    # so it shares the verb with readbyparticipantid.
+    readOn: Mapped[datetime | None] = mapped_column("readon", DateTime, nullable=True, quote=False, index=True)
 
     readByParticipantId: Mapped[UUID] = mapped_column("readbyparticipantid", ForeignKey("participants.id"), nullable=True, quote=False)
     readByParticipant: Mapped["Participant"] = relationship("Participant", foreign_keys=[readByParticipantId], back_populates="messagesRead")
@@ -39,6 +41,15 @@ class Message(Base):
     # #510 A-8: the staff quality rating of an AI reply, set in the audit
     # trail: true = good, false = not good, null = not yet rated.
     qualityRating: Mapped[bool | None] = mapped_column("qualityrating", Boolean, nullable=True, quote=False)
+
+    # #515 E-2: the "notified" dedup flag for the "we replied" nudge email —
+    # set (with the timestamp) when the client's unread reply(ies) were
+    # covered by a notification email. Stamped on the latest staff/AI message
+    # when the nudge goes out; the next reply is a fresh, unnotified message,
+    # so it can independently trigger its own nudge. null = no nudge email has
+    # covered this message yet. A datetime (rather than a plain bool) doubles
+    # as the audit trail of when the client was last nudged about this reply.
+    notifiedOn: Mapped[datetime | None] = mapped_column("notifiedon", DateTime, nullable=True, quote=False)
 
 
 class ChatIntent(Base):

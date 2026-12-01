@@ -181,10 +181,15 @@ def get_potential_client_matches(db: Session, first_name: str | None, last_name:
     return potential_matches
 
 
-def update_client(db: Session, client_id: UUID, new_first_name: str, new_last_name: str, new_email_address: str | None = None):
+def update_client(db: Session, client_id: UUID, new_first_name: str, new_last_name: str, new_email_address: str | None = None, new_email_notifications_enabled: bool | None = None):
     client = get_client(db=db, client_id=client_id)
     client.firstName = new_first_name.lower()
     client.lastName = new_last_name.lower()
+
+    # #515 E-7: the client's own opt-out for the "we replied" chat nudge
+    # emails. None = leave the stored value untouched.
+    if new_email_notifications_enabled is not None:
+        client.emailNotificationsEnabled = new_email_notifications_enabled
 
     if new_email_address is not None:
         if db.scalar(
