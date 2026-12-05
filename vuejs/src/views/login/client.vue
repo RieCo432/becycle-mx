@@ -273,6 +273,7 @@ export default {
 
       const messages = {
         cancelled: 'Sign-in was cancelled. No account was created — please try again.',
+        org_restricted: 'That account’s organisation doesn’t allow this sign-in. Try a personal account instead.',
         provider_unavailable: 'That sign-in option is not available right now.',
         provider_rejected: 'Your account was not accepted by the provider. Please try again.',
         provider_error: 'Something went wrong with the provider. Please try again.',

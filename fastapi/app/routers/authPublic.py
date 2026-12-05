@@ -137,7 +137,14 @@ async def complete_provider_login(
 
     # The provider reports a cancellation (the client pressed back / "no
     # thanks") as ?error=access_denied — O-7: no account created, clean return.
-    if request.query_params.get("error"):
+    # Microsoft reports an organisation-level block (the tenant requires admin
+    # consent, e.g. a locked-down university) as ?error=interaction_required —
+    # surface a message that says what actually happened and what to do
+    # instead, rather than the generic "cancelled".
+    error = request.query_params.get("error")
+    if error:
+        if error == "interaction_required":
+            return _error_response("org_restricted")
         return _error_response("cancelled")
 
     code = request.query_params.get("code")
