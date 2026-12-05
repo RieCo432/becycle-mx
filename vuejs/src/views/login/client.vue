@@ -53,12 +53,13 @@
           <!-- #514: third-party sign-in (Google, ...). Only enabled providers
                are returned by the API, so only those show a button (O-6). -->
           <div v-if="socialProviders.length > 0" class="mb-10">
-            <div class="flex flex-col sm:flex-row gap-3">
+            <!-- #514: provider buttons stack vertically (full width), in every
+                 viewport — reads better with three providers than side-by-side. -->
+            <div class="grid grid-cols-1 gap-3">
               <Button
                   v-for="provider in socialProviders"
                   :key="provider.provider"
                   btnClass="btn-outline-dark"
-                  class="flex-1"
                   @click.prevent="loginWithProvider(provider.provider)"
               >
                 <span class="inline-flex items-center gap-2">
