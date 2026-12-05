@@ -73,15 +73,6 @@ def run_tick(job: Job) -> None:
         db.close()
 
 
-def stub_tick(db: Session) -> None:
-    """A do-nothing tick that proves the mechanism (lock, session, logging) works.
-
-    Registered until real jobs - #515's nudge scan first, then the jobs
-    migrated off cron - replace it.
-    """
-    return None
-
-
 async def _job_loop(job: Job) -> None:
     in_process_lock = asyncio.Lock()
     while True:
