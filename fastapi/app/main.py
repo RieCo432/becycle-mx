@@ -56,6 +56,7 @@ app.add_middleware(
 
 app.include_router(routers.clients_me)
 app.include_router(routers.public_clients)
+app.include_router(routers.public_auth)
 app.include_router(routers.users_public)
 app.include_router(routers.public)
 app.include_router(routers.clients)

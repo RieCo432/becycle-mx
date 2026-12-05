@@ -105,6 +105,51 @@ def verify_client_temp(db: Session, client_temp_id: UUID, verification_code: str
     return client
 
 
+def get_or_create_client_for_identity(db: Session, provider: str, provider_user_id: str,
+                                      email_address: str, first_name: str, last_name: str) -> models.Client:
+    """#514 O-4/O-5: map a third-party provider identity to a client.
+
+    Matching order: the provider's own user id first (stable across email
+    changes — the provider's verified email is only ever the tiebreaker),
+    then the provider's verified email. A first-time login with no matching
+    client registers a new one directly — the provider's verified email
+    stands in for the usual ClientTemp + email-verification step (O-5).
+    The provider + provider user id are recorded on the client either way
+    (O-4). No email-verification-code flow is involved at all.
+    """
+    identity = db.scalar(
+        select(models.ClientIdentity)
+        .where(
+            (models.ClientIdentity.provider == provider)
+            & (models.ClientIdentity.providerUserId == provider_user_id)
+        )
+    )
+
+    if identity is not None:
+        client = get_client(db=db, client_id=identity.clientId)
+        if client is not None:
+            return client
+
+    client = get_client_by_email(db=db, email_address=email_address.lower())
+    if client is None:
+        client = models.Client(
+            firstName=first_name.lower(),
+            lastName=last_name.lower(),
+            emailAddress=email_address.lower()
+        )
+        db.add(client)
+        db.commit()
+
+    db.add(models.ClientIdentity(
+        clientId=client.id,
+        provider=provider,
+        providerUserId=provider_user_id
+    ))
+    db.commit()
+
+    return client
+
+
 def get_client_by_email(db: Session, email_address: str) -> models.Client:
     client = db.scalar(
         select(models.Client)
