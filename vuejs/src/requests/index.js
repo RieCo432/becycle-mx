@@ -97,6 +97,19 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status),
     });
   },
+  // #514: third-party (social) sign-in. Not an axios call — the whole flow
+  // is full-page browser redirects: API → provider → API → login callback.
+  getAuthProviders() {
+    return axiosClient.get('/public/auth/providers', {
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status),
+    });
+  },
+  loginWithProvider(provider, nextUrl) {
+    const params = new URLSearchParams();
+    if (nextUrl) params.set('next_url', nextUrl);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    window.location.href = `${apiBaseUrl}/public/auth/${provider}/login${suffix}`;
+  },
   getClientMe() {
     return axiosClient.get('/clients/me', {
       headers: credentialsStore.getApiRequestHeader(),

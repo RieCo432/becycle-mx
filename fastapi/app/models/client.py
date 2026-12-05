@@ -5,7 +5,7 @@ from typing import List
 from uuid import uuid4
 
 from dateutil.relativedelta import relativedelta
-from sqlalchemy import String, UUID, text, DateTime, ForeignKey, Boolean
+from sqlalchemy import String, UUID, text, DateTime, ForeignKey, Boolean, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 import app.services as services
@@ -87,6 +87,33 @@ class Client(Base):
                 self.lastName == other.lastName,
                 self.emailAddress == other.emailAddress
             ])
+
+
+class ClientIdentity(Base):
+    # #514 O-4: records which third-party provider (google, apple, ...) a
+    # client has signed in with, and that provider's user id for them.
+    #
+    # The provider's VERIFIED EMAIL is the primary match key for a login,
+    # but emails can change (Google account edits, Apple's private relay
+    # changing on unlink) — the provider's user id is permanent and is the
+    # stable identity used to re-identify the client, and the basis for
+    # future explicit account linking.
+    __tablename__ = "clientidentities"
+
+    id: Mapped[UUID] = mapped_column("id", UUID, primary_key=True, nullable=False, default=uuid4,
+                                     server_default=text("uuid_generate_v4()"), index=True, quote=False)
+    clientId: Mapped[UUID] = mapped_column("clientid", ForeignKey("clients.id"), nullable=False, index=True, quote=False)
+    client: Mapped["Client"] = relationship("Client")
+    provider: Mapped[str] = mapped_column("provider", String(32), nullable=False, quote=False)
+    providerUserId: Mapped[str] = mapped_column("provideruserid", String(255), nullable=False, quote=False)
+    createdOn: Mapped[DateTime] = mapped_column("createdon", DateTime, default=lambda _: datetime.now(timezone.utc),
+                                                server_default=text("(current_timestamp at time zone 'utc')"), nullable=False, quote=False)
+
+    __table_args__ = (
+        # one row per (provider, provider user id) — the provider's user id
+        # is unique within that provider.
+        UniqueConstraint("provider", "provideruserid", name="uq_clientidentities_provider_provideruserid"),
+    )
 
 
 class ClientTemp(Base):

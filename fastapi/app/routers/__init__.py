@@ -12,6 +12,7 @@ from .expenses import expenses
 from .groups import groups
 from .clientsMe import clients_me
 from .clientsPublic import public_clients
+from .authPublic import public_auth
 from .appointmentsPublic import appointments_public
 from .usersPublic import users_public
 from .crimeReports import crime_reports

@@ -8,6 +8,7 @@ The same codebase serves multiple bike shops (becycle-mx, belfastcyclecoop-mx); 
 
 - **Never commit anything.** No `git commit` (or push) — for security reasons. Leave changes in the working tree for the owner to review.
 - **Avoid accessing the database if possible.** Do not start the API, run migrations, or run tests against Postgres unless there is no other way to verify the change.
+- **Never apply migrations.** `alembic upgrade`/`downgrade` are the owner's to run. Produce the revision file (autogenerate if the owner has the DB up, otherwise hand-write it), verify what can be verified without the DB, and stop there — then tell the owner which migration to apply. If autogeneration is needed and the DB is down, ask the owner to start the container rather than improvising.
 - **No write operations on GitHub without explicit, per-action consent.** Reads (`gh issue view`, API GETs, etc.) are fine. Any write — commenting on or editing an issue, opening/merging a PR, pushing — requires me to ask about that specific action and get a clear go-ahead first; a past "yes" does not carry over.
 
 ## Layout
