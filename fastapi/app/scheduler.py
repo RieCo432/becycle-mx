@@ -19,11 +19,12 @@ Safety:
   container, a future `--workers 2` - don't both run the same tick; the loser
   of the lock skips it.
 
-Every tick prints its start, skip, done (with duration) or failure (with
-traceback) to stdout - visible in `docker logs`, replacing the old cron mail.
+Skips, failures (with traceback) and whatever a job prints itself go to
+stdout - visible in `docker logs`, replacing the old cron mail. Routine
+tick start/done lines are deliberately NOT printed: they fire on every tick
+of every job and would clog journalctl in production (#520).
 """
 import asyncio
-import time
 import traceback
 from dataclasses import dataclass
 from typing import Callable
@@ -56,13 +57,15 @@ def run_tick(job: Job) -> None:
             print(f"[scheduler] {job.name}: skipped - another process holds the lock")
             return
 
-        print(f"[scheduler] {job.name}: tick start")
-        started = time.monotonic()
+        # Deliberately no routine "tick start/done" prints here: they fire on
+        # every tick of every job and would clog journalctl in production
+        # (#520). The useful signals — lock-skip, tick failed (+ traceback),
+        # and whatever the job itself prints (e.g. "N client(s) notified") —
+        # all fire rarely and stay.
         try:
             job.func(db)
         finally:
             db.execute(text("SELECT pg_advisory_unlock(hashtext(:name))"), {"name": job.name})
-        print(f"[scheduler] {job.name}: tick done ({time.monotonic() - started:.2f}s)")
     except Exception:
         print(f"[scheduler] {job.name}: tick failed")
         traceback.print_exc()
