@@ -77,6 +77,12 @@
                       alt=""
                       class="h-5 w-5"
                   />
+                  <img
+                      v-if="provider.provider === 'facebook'"
+                      src="@/assets/images/svg/facebook.svg"
+                      alt=""
+                      class="h-5 w-5"
+                  />
                   Continue with {{ provider.name }}
                 </span>
               </Button>

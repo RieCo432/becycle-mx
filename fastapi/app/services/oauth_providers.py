@@ -1,16 +1,19 @@
 # #514: third-party (social) sign-in for clients.
 #
-# Standard OAuth 2.0 authorization-code flow with PKCE (O-2): the browser is
+# Standard OAuth 2.0 authorization-code flow (O-2): the browser is
 # redirected to the provider's authorize URL, the provider redirects back to
 # this API's callback with a short-lived `code`, and this module exchanges
-# that code (plus the PKCE code verifier) for the provider's verified user.
-# Only a provider-VERIFIED email is ever accepted (O-4); the provider's
-# long-lived token is discarded after the provider's user is resolved (O-9).
+# that code for the provider's verified user. Google and Microsoft bind the
+# exchange with PKCE; Facebook's exchange is bound to the app secret instead
+# (Meta's PKCE/OIDC variant is still marked "in testing" — not something to
+# build production sign-in on). Only a provider-VERIFIED email is ever
+# accepted (O-4); the provider's long-lived token is discarded after the
+# provider's user is resolved (O-9).
 #
-# Google and Microsoft ship in this pass (per the #514 decision); the registry
-# is shaped so more providers can be added by subclassing Provider and
-# appending to PROVIDERS — the flow around it (state, PKCE, identity mapping,
-# token issuance) is provider-agnostic.
+# Google, Microsoft and Facebook ship in this pass (per the #514 decision);
+# the registry is shaped so more providers can be added by subclassing
+# Provider and appending to PROVIDERS — the flow around it (state, PKCE,
+# identity mapping, token issuance) is provider-agnostic.
 #
 # Provider credentials come from the environment (AUTH_<PROVIDER>_*), never
 # from code (O-6/O-9), and a provider is only live when it is BOTH enabled
@@ -282,8 +285,113 @@ class MicrosoftProvider(Provider):
         }
 
 
+class FacebookProvider(Provider):
+    key = "facebook"
+    name = "Facebook"
+    # Meta's stable web login flow: authorization code + app secret. The
+    # OIDC/PKCE variant exists but is still marked "in testing" by Meta, so
+    # the exchange below is bound to the app secret (the code_verifier the
+    # base flow hands us is deliberately unused here).
+    # Pinned API version (the current Meta docs); Graph 307s stale pins to
+    # the latest, so a missed bump degrades gracefully rather than breaking.
+    api_version = "v27.0"
+    auth_url = "https://www.facebook.com/" + api_version + "/dialog/oauth"
+    token_url = "https://graph.facebook.com/" + api_version + "/oauth/access_token"
+    me_url = "https://graph.facebook.com/" + api_version + "/me"
+    # public_profile (id, name, first/last name) is granted automatically;
+    # email is the only extra permission, and it is in Meta's
+    # "no review required" category.
+    scopes = "email"
+
+    # read at import, consistent with the rest of the codebase (auth.py, db.py)
+    client_id = os.environ.get("AUTH_FACEBOOK_CLIENT_ID", "")
+    client_secret = os.environ.get("AUTH_FACEBOOK_CLIENT_SECRET", "")
+    redirect_uri = os.environ.get("AUTH_FACEBOOK_REDIRECT_URI", "")
+
+    @property
+    def enabled(self) -> bool:
+        return _truthy(os.environ.get("AUTH_FACEBOOK_ENABLED")) and \
+            bool(self.client_id and self.client_secret and self.redirect_uri)
+
+    def authorize_url(self, redirect_uri: str, state: str, code_challenge: str) -> str:
+        # code_challenge deliberately omitted: Meta only honours it in the
+        # OIDC/PKCE variant, which this provider does not use.
+        params = {
+            "client_id": self.client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": self.scopes,
+            "state": state,
+        }
+        return f"{self.auth_url}?{urlencode(params)}"
+
+    def fetch_verified_user(self, code: str, redirect_uri: str, code_verifier: str) -> dict:
+        # code_verifier unused — this flow's exchange is bound to the app secret.
+        # Meta's token endpoint is a GET (its documented shape), not a POST.
+        try:
+            token_response = requests.get(
+                self.token_url,
+                params={
+                    "client_id": self.client_id,
+                    "redirect_uri": redirect_uri,
+                    "client_secret": self.client_secret,
+                    "code": code,
+                },
+                timeout=15
+            )
+            token_response.raise_for_status()
+            access_token = token_response.json().get("access_token")
+        except (requests.RequestException, ValueError) as e:
+            raise ProviderAuthError("Could not complete the sign-in with Facebook. Please try again.") from e
+
+        if not access_token:
+            raise ProviderAuthError("Could not complete the sign-in with Facebook. Please try again.")
+
+        try:
+            me_response = requests.get(
+                self.me_url,
+                params={
+                    "fields": "id,name,email,first_name,last_name",
+                    "access_token": access_token,
+                },
+                timeout=15
+            )
+            me_response.raise_for_status()
+            # the provider's user record (the app's "User" is a staff
+            # account — deliberately not called that here)
+            provider_user = me_response.json()
+        except (requests.RequestException, ValueError) as e:
+            raise ProviderAuthError("Could not read your Facebook profile. Please try again.") from e
+
+        email = (provider_user.get("email") or "").strip().lower()
+        # O-4: there is no email_verified flag here — Meta never returns the
+        # `email` field unless the address is valid/verified on the account
+        # ("this field will not be returned if no valid email address is
+        # available"), so the field's presence IS the verification.
+        if not email:
+            raise ProviderAuthError("Your Facebook account has no email address, so it cannot be used to sign in.")
+
+        # clients.firstName / clients.lastName are NOT NULL, so best-effort a
+        # full name from the profile; fall back to the email's local part so a
+        # first-time login can always create a client (O-5).
+        name_parts = (provider_user.get("name") or "").strip().split()
+        first_name = (provider_user.get("first_name") or "").strip() or \
+            (name_parts[0] if name_parts else "") or email.split("@")[0]
+        last_name = (provider_user.get("last_name") or "").strip() or \
+            (name_parts[-1] if len(name_parts) > 1 else "") or email.split("@")[0]
+
+        return {
+            # the app-scoped user id — stable per (app, person) and the right
+            # identity key, since a profile email can change
+            "provider_user_id": str(provider_user.get("id") or email),
+            "email": email,
+            "first_name": first_name,
+            "last_name": last_name,
+        }
+
+
 # The registry — add more providers here as they are implemented.
-PROVIDERS: list[Provider] = [GoogleProvider(), MicrosoftProvider()]
+PROVIDERS: list[Provider] = [GoogleProvider(), MicrosoftProvider(), FacebookProvider()]
 
 
 def enabled_providers() -> list[dict]:
