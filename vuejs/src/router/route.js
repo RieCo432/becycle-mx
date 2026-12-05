@@ -102,6 +102,19 @@ const routes = [
         component: () => import('@/views/login/client.vue'),
       },
       {
+        // #514: landing page for a completed (or failed) third-party sign-in —
+        // the API's OAuth callback redirects here with ?token= (or the
+        // frontend login page with ?oauth_error=).
+        path: '/clients/login/callback',
+        name: 'Client Login Callback',
+        meta: {
+          title: 'Client Login',
+          restrictTo: null,
+          selectNavPath: '/login',
+        },
+        component: () => import('@/views/login/clientCallback.vue'),
+      },
+      {
         path: '/users/me',
         name: 'UserMe',
         meta: {
