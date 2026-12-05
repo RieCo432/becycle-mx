@@ -62,13 +62,18 @@
                   @click.prevent="loginWithProvider(provider.provider)"
               >
                 <span class="inline-flex items-center gap-2">
-                  <!-- #514: the provider's brand mark, so the button reads as
-                       a Google sign-in at a glance. Official Google "G" asset
-                       (four brand colours, see the file's header); add one
-                       branch per provider as they join (Apple, ...). -->
+                  <!-- #514: the provider's brand mark, so the button reads as a
+                       sign-in at a glance. Official brand assets (see each file's
+                       header); add one branch per provider as they join. -->
                   <img
                       v-if="provider.provider === 'google'"
                       src="@/assets/images/svg/google.svg"
+                      alt=""
+                      class="h-5 w-5"
+                  />
+                  <img
+                      v-if="provider.provider === 'microsoft'"
+                      src="@/assets/images/svg/microsoft.svg"
                       alt=""
                       class="h-5 w-5"
                   />

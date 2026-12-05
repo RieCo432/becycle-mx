@@ -7,8 +7,8 @@
 # Only a provider-VERIFIED email is ever accepted (O-4); the provider's
 # long-lived token is discarded after the provider's user is resolved (O-9).
 #
-# Google ships in this pass (per the #514 decision); the registry is shaped
-# so Apple (and other providers) can be added by subclassing Provider and
+# Google and Microsoft ship in this pass (per the #514 decision); the registry
+# is shaped so more providers can be added by subclassing Provider and
 # appending to PROVIDERS — the flow around it (state, PKCE, identity mapping,
 # token issuance) is provider-agnostic.
 #
@@ -18,6 +18,7 @@
 
 import base64
 import hashlib
+import json
 import os
 import secrets
 from urllib.parse import urlencode
@@ -158,8 +159,131 @@ class GoogleProvider(Provider):
         }
 
 
-# The registry — add Apple (and others) here as they are implemented.
-PROVIDERS: list[Provider] = [GoogleProvider()]
+def _decode_jwt_payload(jwt: str) -> dict:
+    """Return the JSON payload of a JWT (header.payload.signature) without
+    verifying its signature. The id_token this reads came straight from the
+    provider's trusted token endpoint in response to our PKCE-bound code
+    exchange, so decoding its claims is safe — the same trust model as reading
+    Google's userinfo response (we never relay a client-supplied token)."""
+    parts = jwt.split(".")
+    if len(parts) != 3:
+        raise ValueError("malformed id_token")
+    # base64url-encoded with the padding stripped — restore it before decoding
+    payload = parts[1] + "=" * (-len(parts[1]) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+
+
+class MicrosoftProvider(Provider):
+    key = "microsoft"
+    name = "Microsoft"
+    # The "common" tenant serves both personal Microsoft accounts
+    # (Outlook/Hotmail/Live) and work/school (Entra) accounts — v2.0 endpoints.
+    # Which of the two we accept is decided in fetch_verified_user (O-4).
+    auth_url = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+    token_url = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+    # openid → an id_token; profile → the name claims; email → the email
+    # claim. (Unlike Google there is no /userinfo call — the id_token is read
+    # from the token response, which Microsoft recommends over UserInfo.)
+    scopes = "openid profile email"
+
+    # The fixed directory that holds every personal Microsoft account — its id
+    # appears as the token's `tid` (and inside the `iss` URL). A token from
+    # this directory is a personal account, whose email is verified by
+    # Microsoft; anything else is a work/school account and must instead carry
+    # the xms_edov attestation (see fetch_verified_user, O-4).
+    consumer_tenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
+
+    # read at import, consistent with the rest of the codebase (auth.py, db.py)
+    client_id = os.environ.get("AUTH_MICROSOFT_CLIENT_ID", "")
+    client_secret = os.environ.get("AUTH_MICROSOFT_CLIENT_SECRET", "")
+    redirect_uri = os.environ.get("AUTH_MICROSOFT_REDIRECT_URI", "")
+
+    @property
+    def enabled(self) -> bool:
+        return _truthy(os.environ.get("AUTH_MICROSOFT_ENABLED")) and \
+            bool(self.client_id and self.client_secret and self.redirect_uri)
+
+    def authorize_url(self, redirect_uri: str, state: str, code_challenge: str) -> str:
+        params = {
+            "client_id": self.client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": self.scopes,
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        return f"{self.auth_url}?{urlencode(params)}"
+
+    def fetch_verified_user(self, code: str, redirect_uri: str, code_verifier: str) -> dict:
+        try:
+            token_response = requests.post(
+                self.token_url,
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "client_id": self.client_id,
+                    "client_secret": self.client_secret,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": code_verifier,
+                },
+                timeout=15
+            )
+            token_response.raise_for_status()
+            id_token = token_response.json().get("id_token")
+        except (requests.RequestException, ValueError) as e:
+            raise ProviderAuthError("Could not complete the sign-in with Microsoft. Please try again.") from e
+
+        if not id_token:
+            raise ProviderAuthError("Could not complete the sign-in with Microsoft. Please try again.")
+
+        try:
+            # the provider's user record (the app's "User" is a staff
+            # account — deliberately not called that here)
+            provider_user = _decode_jwt_payload(id_token)
+        except (ValueError, json.JSONDecodeError) as e:
+            raise ProviderAuthError("Could not read your Microsoft profile. Please try again.") from e
+
+        # O-4: the email must be a genuine, deliverable mailbox. Microsoft
+        # guarantees that two ways:
+        #   - a personal (consumer) account — the email IS the account, verified
+        #     by Microsoft (these carry no separate email_verified claim);
+        #   - a work/school account whose email domain is attested as owned by
+        #     the org via the xms_edov claim (a real org mailbox, not a guest or
+        #     arbitrary address).
+        # A work/school email without that attestation is not accepted. Both
+        # kinds reach us here because the "common" tenant serves both — a
+        # personal account still reports the consumer tid/iss.
+        iss = (provider_user.get("iss") or "").strip()
+        tid = (provider_user.get("tid") or "").strip()
+        is_consumer = (tid == self.consumer_tenant or self.consumer_tenant in iss)
+        email_domain_owned = provider_user.get("xms_edov") in (True, "true", "True")
+        if not (is_consumer or email_domain_owned):
+            raise ProviderAuthError("That Microsoft account cannot be used to sign in.")
+
+        email = (provider_user.get("email") or "").strip().lower()
+        if not email:
+            raise ProviderAuthError("Your Microsoft account has no email address, so it cannot be used to sign in.")
+
+        # clients.firstName / clients.lastName are NOT NULL, so best-effort a
+        # full name from the profile; fall back to the email's local part so a
+        # first-time login can always create a client (O-5).
+        name_parts = (provider_user.get("name") or "").strip().split()
+        first_name = (provider_user.get("given_name") or "").strip() or \
+            (name_parts[0] if name_parts else "") or email.split("@")[0]
+        last_name = (provider_user.get("family_name") or "").strip() or \
+            (name_parts[-1] if len(name_parts) > 1 else "") or email.split("@")[0]
+
+        return {
+            "provider_user_id": str(provider_user.get("sub") or email),
+            "email": email,
+            "first_name": first_name,
+            "last_name": last_name,
+        }
+
+
+# The registry — add more providers here as they are implemented.
+PROVIDERS: list[Provider] = [GoogleProvider(), MicrosoftProvider()]
 
 
 def enabled_providers() -> list[dict]:
