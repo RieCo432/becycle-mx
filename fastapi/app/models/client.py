@@ -5,7 +5,7 @@ from typing import List
 from uuid import uuid4
 
 from dateutil.relativedelta import relativedelta
-from sqlalchemy import String, UUID, text, DateTime, ForeignKey, Boolean, UniqueConstraint
+from sqlalchemy import String, UUID, text, DateTime, ForeignKey, Boolean, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 import app.services as services
@@ -45,6 +45,14 @@ class Client(Base):
 
     participantId: Mapped[UUID] = mapped_column("participantid", ForeignKey("participants.id"), nullable=True, quote=False)
     participant: Mapped["Participant"] = relationship("Participant", back_populates="client")
+
+    __table_args__ = (
+        # #518 E-2: one client per email, case-insensitively — the plain
+        # unique constraint above only compares exact strings, so
+        # Colin@x.com and colin@x.com could legally be two clients. Declared
+        # here so future alembic autogeneration agrees with the migration.
+        Index("uq_clients_emailaddress_lower", text("lower(emailaddress)"), unique=True),
+    )
 
     def send_unread_reply_reminder(self, replies: List["Message"]) -> bool:
         """#515 E-1..E-4: the "we replied" chat nudge email.
@@ -138,6 +146,11 @@ class ClientTemp(Base):
                                                              "(current_timestamp at time zone 'utc' + make_interval(mins => {:d}))".format(
                                                                  CLIENT_EMAIL_VERIFY_EXPIRE_MINUTES)), nullable=False,
                                                          quote=False)
+
+    __table_args__ = (
+        # #518 E-3: same case-insensitive email uniqueness as clients (E-2).
+        Index("uq_clientstemp_emailaddress_lower", text("lower(emailaddress)"), unique=True),
+    )
 
     def send_email_verification_link(self):
         email_html_content = services.email_helpers.render_template(template_name="verify_email", client=self, user_name = self.firstName, code=self.verificationCode)
