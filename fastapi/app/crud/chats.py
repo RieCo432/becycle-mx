@@ -215,12 +215,18 @@ def send_unread_reply_reminders(db: Session) -> None:
         print(f"chat reply nudge: {nudged} client(s) notified of unread chat replies")
 
 
-def get_participant_by_token(db: Session, token: str) -> models.Participant | None:
+def get_participant_by_token(db: Session, token: str | None) -> models.Participant | None:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail={"description": "Could not validate credentials. Please login again."},
         headers={"WWW-Authenticate": "Bearer"},
     )
+    # A missing token is an auth failure (401), not a server error:
+    # jwt.decode(None) raises a TypeError that FastAPI would surface as a
+    # 500 — which the client can't act on (a 401 is what sends it back to
+    # the login page).
+    if token is None:
+        raise credentials_exception
     try:
         payload = jwt.decode(token, API_SECRET, algorithms=[API_SECRET_ALGORITHM])
         participant_id: str = payload.get("participant_id")
