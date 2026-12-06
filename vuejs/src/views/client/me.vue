@@ -103,7 +103,13 @@ export default {
 
 
     this.contractSummaries = (await Promise.all(this.contracts.map(async (contract) => {
-      const bike = (await requests.getClientBike(contract.bikeId)).data;
+      // A draft contract has no bike yet (bikeId is null) — fetch it only when
+      // present (matching views/client/index.vue), or /clients/me/bikes/null 422s
+      // and takes the whole page's loading down with it.
+      let bike = {};
+      if (contract.bikeId) {
+        bike = (await requests.getClientBike(contract.bikeId)).data;
+      }
       let status = 'active';
       if (contract.isDraft) {
         status = 'draft';
