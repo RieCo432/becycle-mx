@@ -5,7 +5,9 @@ import {Icon} from '@iconify/vue';
 import dateUtils from '@/util/dateUtils';
 import 'tippy.js/animations/scale.css';
 import 'tippy.js/dist/tippy.css';
-import TextArea from '@/components/TextArea';
+// NOTE: the path is case-sensitive (components/Textarea) — Linux/Docker will
+// not resolve a mismatched case the way Windows does.
+import TextArea from '@/components/Textarea';
 import {useCredentialsStore} from '@/store/credentialsStore';
 import {useRouter} from 'vue-router';
 
