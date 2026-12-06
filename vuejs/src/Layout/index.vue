@@ -1,6 +1,7 @@
 <template>
-  <main class="app-wrapper">
-    <Header :class="window.width > 1280 ? switchHeaderClass() : ''" />
+  <main class="app-wrapper h-full flex flex-col">
+    <Header
+      :class="window.width > 1280 ? switchHeaderClass() : ''" />
     <!-- end header -->
 
     <Sidebar
@@ -27,9 +28,9 @@
     <!-- mobile sidebar -->
 
     <div
-      class="content-wrapper transition-all duration-150"
+      class="transition-all duration-150 flex-1"
       :class="window.width > 1280 ? switchHeaderClass() : ''">
-      <div class="page-content page-min-height h-full">
+      <div class="h-full page-content">
           <router-view v-slot="{ Component }">
             <transition name="router-animation" mode="out-in" appear>
               <component :is="Component"></component>
@@ -52,7 +53,7 @@ import Settings from '../components/Settings';
 import Sidebar from '../components/Sidebar/';
 import window from '@/mixins/window';
 import MobileSidebar from '@/components/Sidebar/MobileSidebar.vue';
-import BugReportModal from "@/components/Modal/BugReportModal.vue";
+import BugReportModal from '@/components/Modal/BugReportModal.vue';
 
 export default {
   mixins: [window],
@@ -82,7 +83,7 @@ export default {
       this.$store.bugReportingStore.bugReport = bugReport;
       this.$store.bugReportingStore.shouldUpdateBugReport = true;
       this.$store.bugReportingStore.closeModal();
-    }
+    },
   },
 };
 </script>
@@ -137,11 +138,9 @@ export default {
 }
 
 .page-content {
-  @apply flex flex-col; // Add this
-  @apply md:pt-6 md:pb-[37px] md:px-6 pt-[15px] px-[15px] pb-24;
-}
-.page-min-height {
-  @apply flex flex-col; // Add this
+  @apply flex flex-col overflow-y-auto; // Add this
+  @apply md:pt-6 md:pb-[80px] md:px-6 pt-[15px] px-[15px];
   min-height: calc(var(--vh, 1vh) * 100 - 133px);
 }
+
 </style>

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List
 from uuid import uuid4
 
@@ -46,6 +46,8 @@ class UserPresentationCard(Base):
     photoContentType: Mapped[str] = mapped_column("photocontenttype", Text, nullable=True, quote=False)
 
     def __eq__(self, other: dict):
+        if not isinstance(other, dict):
+            return NotImplemented
         return all([
             str(self.id) == str(other.get("id")),
             str(self.name) == str(other.get("name")),
@@ -61,13 +63,15 @@ class User(Base):
     username: Mapped[str] = mapped_column("username", String(40), nullable=False, index=True, quote=False, unique=True)
     password: Mapped[str] = mapped_column("password", String(60), nullable=False, index=True, quote=False)
     pin: Mapped[str] = mapped_column("pin", String(60), nullable=True, quote=False)
-    admin: Mapped[bool] = mapped_column("admin", Boolean, default=False, server_default=text("FALSE"), nullable=False, quote=False)
-    depositBearer: Mapped[bool] = mapped_column("depositbearer", Boolean, default=False, server_default=text("FALSE"), nullable=False, quote=False)
     rentalChecker: Mapped[bool] = mapped_column("rentalchecker", Boolean, default=False, server_default=text("FALSE"), nullable=False, quote=False)
-    appointmentManager: Mapped[bool] = mapped_column("appointmentmanager", Boolean, default=False, server_default=text("FALSE"), nullable=False, quote=False)
-    treasurer: Mapped[bool] = mapped_column("treasurer", Boolean, default=False, nullable=False, server_default=text("FALSE"), quote=False)
     softDeleted: Mapped[bool] = mapped_column("softdeleted", Boolean, default=False, nullable=False, server_default=text("FALSE"), quote=False)
-    lastAuthenticated: Mapped[datetime] = mapped_column("lastauthenticated", DateTime, default=datetime.utcnow(), server_default=text("(current_timestamp at time zone 'utc')"), nullable=True, quote=False)
+    lastAuthenticated: Mapped[datetime] = mapped_column("lastauthenticated", DateTime, default=lambda _: datetime.now(timezone.utc), server_default=text("(current_timestamp at time zone 'utc')"), nullable=True, quote=False)
+
+    participantId: Mapped[UUID] = mapped_column("participantid",  ForeignKey("participants.id"), nullable=True, quote=False)
+    participant: Mapped["Participant"] = relationship("Participant", back_populates="user")
+
+
+
 
     workedContracts: Mapped[List["Contract"]] = relationship("Contract", foreign_keys=[Contract.workingUserId], back_populates="workingUser")
     checkedContracts: Mapped[List["Contract"]] = relationship("Contract", foreign_keys=[Contract.checkingUserId], back_populates="checkingUser")
@@ -76,23 +80,21 @@ class User(Base):
     depositExchangesReceived: Mapped[List[DepositExchange]] = relationship("DepositExchange", foreign_keys=[DepositExchange.toUserId], back_populates="toUser")
     depositExchangesGiven: Mapped[List[DepositExchange]] = relationship("DepositExchange", foreign_keys=[DepositExchange.fromUserId], back_populates="fromUser")
 
+
+
     expenses: Mapped[List["Expense"]] = relationship("Expense", foreign_keys=[Expense.expenseUserId], back_populates="expenseUser")
     transfers: Mapped[List["Expense"]] = relationship("Expense", foreign_keys=[Expense.treasurerUserId],
                                                      back_populates="treasurerUser")
 
     presentationCard: Mapped["UserPresentationCard"] = relationship("UserPresentationCard", foreign_keys=[UserPresentationCard.userId],
                                                              back_populates="user")
-
     permissions: Mapped[List["Permission"]] = relationship(secondary=user_permission_association_table, back_populates="users")
     groups: Mapped[List["Group"]] = relationship(secondary=group_user_association_table, back_populates="users")
-
     accountsOwned: Mapped[List["Account"]] = relationship("Account", foreign_keys=[Account.ownerUserId], back_populates="ownerUser")
     accountsClosed: Mapped[List["Account"]] = relationship("Account", foreign_keys=[Account.closedByUserId], back_populates="closedByUser")
     transactionHeadersCreated: Mapped[List["TransactionHeader"]] = relationship("TransactionHeader", foreign_keys=[TransactionHeader.createdByUserId], back_populates="createdByUser")
     transactionHeadersPosted: Mapped[List["TransactionHeader"]] = relationship("TransactionHeader", foreign_keys=[TransactionHeader.postedByUserId], back_populates="postedByUser")
-    
     saleHeadersCreated: Mapped[List["SaleHeader"]] = relationship("SaleHeader", foreign_keys=[SaleHeader.createdByUserId], back_populates="createdByUser")
-
     bugReports: Mapped[List["BugReport"]] = relationship("BugReport", foreign_keys=[BugReport.reportedByUserId], back_populates="reportedByUser")
     photos: Mapped[List["Photo"]] = relationship("Photo", foreign_keys=[Photo.userId], back_populates="user")
 
@@ -101,35 +103,19 @@ class User(Base):
         return all([
             str(self.id) == str(other.get("id")),
             str(self.username) == str(other.get("username")),
-            str(self.admin) == str(other.get("admin")),
-            str(self.depositBearer) == str(other.get("depositBearer")),
             str(self.rentalChecker) == str(other.get("rentalChecker")),
-            str(self.appointmentManager) == str(other.get("appointmentManager")),
-            str(self.treasurer) == str(other.get("treasurer")),
             str(self.softDeleted) == str(other.get("softDeleted")),
         ])
 
     def __eq__(self, other):
         if type(other) is dict:
             return self.__eq_dict__(other)
+        if not isinstance(other, User):
+            return NotImplemented
         else:
             return all([
                 self.id == other.id,
                 self.username == other.username,
-                self.admin == other.admin,
-                self.depositBearer == other.depositBearer,
                 self.rentalChecker == other.rentalChecker,
-                self.appointmentManager == other.appointmentManager,
-                self.treasurer == other.treasurer,
                 self.softDeleted == other.softDeleted
             ])
-
-    def get_deposit_bearer_balance(self):
-        contract_balance = sum([contract.depositAmountCollected for contract in self.depositCollectedContracts]) - sum(
-            [contract.depositAmountReturned for contract in self.depositReturnedContracts])
-
-        deposit_exchange_balance = sum(
-            [deposit_exchange.amount for deposit_exchange in self.depositExchangesReceived]) - sum(
-            [deposit_exchange.amount for deposit_exchange in self.depositExchangesGiven])
-
-        return contract_balance + deposit_exchange_balance

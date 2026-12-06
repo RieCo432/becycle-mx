@@ -15,6 +15,7 @@ function validateCommonHTTPErrorCodes(status, options) {
   options = options ?? {};
   options.clientLoginRequired = options.clientLoginRequired ?? false;
   options.userLoginRequired = options.userLoginRequired ?? false;
+  options.silent403 = options.silent403 ?? false;
   if (options.clientLoginRequired && status === 401) {
     toast.error('Authentication required. Please log in.', {timeout: 3000});
     credentialsStore.logout();
@@ -23,8 +24,12 @@ function validateCommonHTTPErrorCodes(status, options) {
     toast.error('Authentication required. Please log in.', {timeout: 3000});
     credentialsStore.logout();
     router.push('/users/login');
-  } else if (options.userLoginRequired && status === 403) {
-    toast.error('You do not have permission to access this resource. Please contact your administrator.', {timeout: 3000});
+  } else if (status === 403) {
+    // silent403: the caller handles a denial as an expected state (e.g. the
+    // chat page degrading to agent-chat-only) — still rejects, no toast.
+    if (!options.silent403) {
+      toast.error('You do not have permission to access this resource. Please contact your administrator.', {timeout: 3000});
+    }
   } else if (status === 503) {
     toast.error('Service Temporarily Unavailable. Please try again later.', {timeout: false});
   } else return status < 300;
@@ -67,6 +72,12 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status),
     });
   },
+  getUserPermissionsMe() {
+    return axiosClient.get('/users/me/permissions', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
   getClientLoginCode(emailAddress) {
     return axiosClient.get('/public/clients/login-code', {
       params: {
@@ -85,6 +96,19 @@ export default {
       },
       validateStatus: (status) => validateCommonHTTPErrorCodes(status),
     });
+  },
+  // #514: third-party (social) sign-in. Not an axios call — the whole flow
+  // is full-page browser redirects: API → provider → API → login callback.
+  getAuthProviders() {
+    return axiosClient.get('/public/auth/providers', {
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status),
+    });
+  },
+  loginWithProvider(provider, nextUrl) {
+    const params = new URLSearchParams();
+    if (nextUrl) params.set('next_url', nextUrl);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    window.location.href = `${apiBaseUrl}/public/auth/${provider}/login${suffix}`;
   },
   getClientMe() {
     return axiosClient.get('/clients/me', {
@@ -226,12 +250,6 @@ export default {
   },
   getBikeConditions() {
     return axiosClient.get('/bikes/conditions', {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  getDepositBearers() {
-    return axiosClient.get('/users/deposit-bearers', {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
@@ -493,6 +511,7 @@ export default {
         appointment_type_id: appointmentTypeId,
         ...ignoreLimits && {ignore_limits: ignoreLimits},
       },
+      headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status),
     });
   },
@@ -575,6 +594,12 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status),
     });
   },
+  getAiDisclosure() {
+    // #511: public "About our AI" page — no auth header (public information).
+    return axiosClient.get('/public/ai-disclosure', {
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status),
+    });
+  },
   getAppointments(startDate, endDate) {
     return axiosClient.get('/appointments/calendar', {
       params: {
@@ -638,16 +663,12 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
   },
-  postNewUser(username, password, pin, admin, depositBearer, rentalChecker, appointmentManager, treasurer) {
+  postNewUser(username, password, pin, rentalChecker) {
     return axiosClient.post('/users', {
       username: username,
       password_cleartext: password,
       pin_cleartext: pin,
-      admin: admin,
-      depositBearer: depositBearer,
       rentalChecker: rentalChecker,
-      appointmentManager: appointmentManager,
-      treasurer: treasurer,
     }, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
@@ -727,18 +748,6 @@ export default {
     return axiosClient.patch(`/clients/me/appointments/${appointmentId}/cancel`, null, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {clientLoginRequired: true}),
-    });
-  },
-  postDepositExchange(amount, fromUsername, fromPassword, toUsername, toPassword) {
-    return axiosClient.post('/deposit-exchanges', {
-      amount: amount,
-      deposit_returning_username: fromUsername,
-      deposit_returning_user_password: fromPassword,
-      deposit_receiving_username: toUsername,
-      deposit_receiving_user_password: toPassword,
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
   },
   getPaperIdSuggestions(paperId) {
@@ -984,6 +993,60 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
   },
+  getLlmSettings() {
+    return axiosClient.get('/settings/llm', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  putLlmSettings(newLlmSettings) {
+    return axiosClient.put('/settings/llm', newLlmSettings, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getLlmModels() {
+    return axiosClient.get('/settings/llm/models', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getLlmPromptPreview() {
+    return axiosClient.get('/settings/llm/prompt-preview', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getChatIntents() {
+    return axiosClient.get('/settings/llm/intents', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  postChatIntent(newChatIntent) {
+    return axiosClient.post('/settings/llm/intents', newChatIntent, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  patchChatIntent(intentId, updatedChatIntent) {
+    return axiosClient.patch(`/settings/llm/intents/${intentId}`, updatedChatIntent, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  deleteChatIntent(intentId) {
+    return axiosClient.delete(`/settings/llm/intents/${intentId}`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getChatIntentFragments() {
+    return axiosClient.get('/settings/llm/intents/fragments', {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
   patchAboutUs(newAboutUs) {
     return axiosClient.patch(`/settings/about-us`, {html: newAboutUs}, {
       headers: credentialsStore.getApiRequestHeader(),
@@ -1014,12 +1077,6 @@ export default {
       },
     );
   },
-  getDepositExchangeUsers() {
-    return axiosClient.get('/deposit-exchanges/users', {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
   getContractsStatus(gracePeriod, startDate=null, endDate=null) {
     return axiosClient.get('/statistics/contracts/status', {
       params: {
@@ -1028,22 +1085,6 @@ export default {
         ...(endDate && {end: endDate}),
       },
       headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  postNewExpense(amount, type, tagId, notes, expenseDate, receiptFile) {
-    return axiosClient.post('/expenses', {
-      amount: amount,
-      expense_type: type,
-      tag_id: tagId,
-      notes: notes,
-      expense_date: expenseDate,
-      receipt_file: receiptFile,
-    }, {
-      headers: {
-        ...credentialsStore.getApiRequestHeader(),
-        'Content-Type': 'multipart/form-data',
-      },
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
   },
@@ -1060,36 +1101,8 @@ export default {
       },
     });
   },
-  getExpenseTypes() {
-    return axiosClient.get('/expenses/types', {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  getExpenseTags(inactive=false) {
-    return axiosClient.get('/expenses/tags', {
-      params: {
-        inactive: inactive,
-      },
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  getExpenses(filterByTag=null) {
-    return axiosClient.get('/expenses', {
-      params: filterByTag ? {tag: filterByTag} : null,
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
   getExpenseClaims() {
     return axiosClient.get('/expenses/claims', {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  patchExpenseTransferred(expenseId) {
-    return axiosClient.patch(`/expenses/${expenseId}/transfer`, undefined, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
@@ -1108,23 +1121,6 @@ export default {
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });
   },
-  patchExpense(expenseId, amount, type, tagId, notes,
-    expenseDate, expenseUserId, transferred, treasurerUserId, transferDate) {
-    return axiosClient.patch(`/expenses/${expenseId}`, {
-      amount: amount,
-      type: type,
-      tagId: tagId,
-      notes: notes,
-      expenseDate: expenseDate,
-      expenseUserId: expenseUserId,
-      transferred: transferred,
-      ...transferred && {treasurerUserId: treasurerUserId},
-      ...transferred && {transferDate: transferDate},
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
   putExpenseClaim(expenseClaimId, notes, expenseDate) {
     return axiosClient.put(`/expenses/claims/${expenseClaimId}`, {
       notes: notes,
@@ -1132,19 +1128,6 @@ export default {
     }, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  deleteExpense(expenseId) {
-    return axiosClient.delete(`/expenses/${expenseId}`, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  getExpenseReceipt(expenseId) {
-    return axiosClient.get(`/expenses/${expenseId}/receipt`, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-      responseType: 'blob',
     });
   },
   getExpenseClaimReceipt(expenseClaimId) {
@@ -1215,48 +1198,6 @@ export default {
   postContractType(contractTypeId) {
     return axiosClient.post('/settings/contract-types', {
       id: contractTypeId,
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  deleteExpenseType(expenseTypeId) {
-    return axiosClient.delete(`/settings/expense-types/${expenseTypeId}`, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  postNewExpenseType(expenseTypeId, expenseTypeDescription) {
-    return axiosClient.post('/settings/expense-types', {
-      id: expenseTypeId,
-      description: expenseTypeDescription,
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  patchExpenseType(expenseTypeId, expenseTypeDescription) {
-    return axiosClient.patch(`/settings/expense-types/${expenseTypeId}`, {
-      description: expenseTypeDescription,
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  postNewExpenseTag(expenseTagId, expenseTagDescription) {
-    return axiosClient.post('/expenses/tags', {
-      id: expenseTagId,
-      description: expenseTagDescription,
-      active: true,
-    }, {
-      headers: credentialsStore.getApiRequestHeader(),
-      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
-    });
-  },
-  patchExpenseTag(expenseTagId, expenseTagDescription, expenseTagActive) {
-    return axiosClient.patch(`/expenses/tags/${expenseTagId}`, {
-      description: expenseTagDescription,
-      active: expenseTagActive,
     }, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
@@ -1845,6 +1786,51 @@ export default {
   },
   getUserPresentationCard(userId) {
     return axiosClient.get(`/users/${userId}/presentation-card`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getMyConversation() {
+    return axiosClient.get(`/chats/conversations/my`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getConversations() {
+    return axiosClient.get(`/chats/conversations`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      // A 403 here is an expected state (staff without the conversations
+      // permission still keep their own agent chat) — the caller degrades
+      // gracefully, so no permission toast.
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {silent403: true}),
+    });
+  },
+  getParticipantMe() {
+    return axiosClient.get(`/chats/participants/me`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+    });
+  },
+  getAiReplies(search, limit, rating) {
+    const params = {};
+    if (search) {
+      params.search = search;
+    }
+    if (limit) {
+      params.limit = limit;
+    }
+    if (rating) {
+      params.rating = rating;
+    }
+    return axiosClient.get(`/admin/ai-replies`, {
+      headers: credentialsStore.getApiRequestHeader(),
+      validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
+      params,
+    });
+  },
+  // #510 A-8: set ('good' | 'not-good') or clear ('unrated') the rating.
+  rateAiReply(messageId, rating) {
+    return axiosClient.post(`/admin/ai-replies/${messageId}/rating`, {rating: rating}, {
       headers: credentialsStore.getApiRequestHeader(),
       validateStatus: (status) => validateCommonHTTPErrorCodes(status, {userLoginRequired: true}),
     });

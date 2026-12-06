@@ -50,6 +50,7 @@ The following are required if you wish to run the vuejs app and python api direc
 2. For the `secrets/api.env` update:
 	- `API_SECRET` can be generated using `openssl rand -hex 32`
 	- `GOOGLE_ACCOUNT` and `GOOGLE_APP_PASSWORD` can be obtained from the Google Account Security settings, but are not required for dev purposes.
+	- `LLM_HOST` and `LLM_PORT` are only required if you use the LLM backend. Ollama's default port is `11434` (e.g. `phoenix.local`).
 3. For `secrets/postgres.env` put whatever you find appropriate here:
 	- `POSTGRES_USER`
 	- `POSTGRES_DB`
@@ -61,6 +62,8 @@ The following are required if you wish to run the vuejs app and python api direc
 		- `EMAIL_FROM`
 		- `GOOGLE_ACCOUNT`
 		- `GOOGLE_APP_PASSWORD`
+		- `LLM_HOST`
+		- `LLM_PORT`
 	- Set the following as the same as in `postgres.env`.
 		- `POSTGRES_USER`
 		- `POSTGRES_DB`
@@ -120,9 +123,9 @@ sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "update
 
 sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "delete from clients where id in (select id from orphanedclients) and createdon < (current_timestamp at time zone 'utc') - interval '7 days';"
 
-sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "delete from bikes where id in (select id from orphanedbikes) and createdon < (current_timestamp at time zone 'utc') - interval '7 days';"
+sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "delete from bikecolours where bikeid in (select id from orphanedbikes) and bikeid in (select id from bikes where createdon < (current_timestamp at time zone 'utc') - interval '7 days'); delete from bikes where id in (select id from orphanedbikes) and createdon < (current_timestamp at time zone 'utc') - interval '7 days';"
 
-sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "delete from contractdrafts where clientid is null and startDate < (current_date at time zone 'UTC') - interval '1 day';"
+sudo docker exec becycle-mx_postgres_1 psql -U becycleAdmin becycledb -c "delete from contracts where isdraft=true and clientid is null and startDate < (current_date at time zone 'UTC') - interval '1 day';"
 ```
 
 With cron, this can be used to run the command every hour: `0 * * * *`

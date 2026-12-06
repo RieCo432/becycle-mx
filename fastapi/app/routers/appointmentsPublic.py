@@ -1,10 +1,13 @@
 from datetime import date
 from uuid import UUID
-from fastapi import APIRouter, Depends, BackgroundTasks
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
+from starlette import status
 from sqlalchemy.orm import Session
 import app.crud as crud
 import app.dependencies as dep
+import app.models as models
 import app.schemas as schemas
+from app.services.email_helpers import email_task
 
 appointments_public = APIRouter(
     tags=["appointments-public"],
@@ -34,7 +37,7 @@ async def cancel_appointment_via_hyperlink(
         reason="Cancelled via hyperlink"
     ))
 
-    email_tasks.add_task(appointment.send_client_cancellation_email)
+    email_tasks.add_task(email_task, type(appointment), appointment.id, "send_client_cancellation_email")
     
     
 @appointments_public.patch("/public/appointment/reschedule")
@@ -50,7 +53,8 @@ async def reschedule_via_hyperlink(
     appointment_to_reschedule = crud.get_appointment(db=db, appointment_id=appointment_id)
     
     appointment = crud.reschedule_appointment(db=db, reschedule_appointment_id=appointment_id, appointment_data=new_appointment_info, auto_confirm=False, ignore_limits=False)
-    email_tasks.add_task(appointment.send_rescheduled_email(appointment_to_reschedule))
+    email_tasks.add_task(email_task, type(appointment), appointment.id, "send_rescheduled_email",
+                         ((type(appointment_to_reschedule), appointment_to_reschedule.id),))
 
 
 
@@ -58,9 +62,16 @@ async def reschedule_via_hyperlink(
 async def get_available_appointments(
         appointment_type_id: str,
         ignore_limits: bool = False,
+        current_user: models.User | None = Depends(dep.get_current_user_or_none),
         db: Session = Depends(dep.get_db)) -> dict[date, list[dict]]:
-    if ignore_limits:
-        Depends(dep.get_current_appointment_manager_user)
+    if ignore_limits and (current_user is None
+                          or not crud.user_holds_endpoint(db=db, user=current_user, method="POST", route="/appointments")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"description": "Appointment manager privileges are required to ignore appointment slot limits!"},
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
     available_slots = crud.get_available_start_dates_and_times_for_appointment_type(db=db, appointment_type_id=appointment_type_id, ignore_limits=ignore_limits)
 
     return available_slots

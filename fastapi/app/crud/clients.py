@@ -25,7 +25,7 @@ def get_clients(db: Session, first_name: str, last_name: str, email_address: str
         .where(
             (models.Client.firstName == first_name)
             | (models.Client.lastName == last_name)
-            | (models.Client.emailAddress == email_address)
+            | (func.lower(models.Client.emailAddress) == email_address.lower())  # #518 E-1
         )
     )]
 
@@ -58,7 +58,7 @@ def post_client(db: Session, client_data: schemas.ClientCreate) -> models.Client
 def post_client_temp(db: Session, client_data: schemas.ClientCreate) -> models.ClientTemp:
     client_temp = db.scalar(
         select(models.ClientTemp)
-        .where(models.ClientTemp.emailAddress == client_data.emailAddress.lower())
+        .where(func.lower(models.ClientTemp.emailAddress) == client_data.emailAddress.lower())  # #518 E-1
     )
 
     # if the temp client already exists, delete it
@@ -96,7 +96,7 @@ def verify_client_temp(db: Session, client_temp_id: UUID, verification_code: str
     client = models.Client(
         firstName=client_temp.firstName,
         lastName=client_temp.lastName,
-        emailAddress=client_temp.emailAddress
+        emailAddress=client_temp.emailAddress.lower()  # #518: keep the all-lowercase write invariant
     )
     db.add(client)
     db.delete(client_temp)
@@ -105,10 +105,59 @@ def verify_client_temp(db: Session, client_temp_id: UUID, verification_code: str
     return client
 
 
+def get_or_create_client_for_identity(db: Session, provider: str, provider_user_id: str,
+                                      email_address: str, first_name: str, last_name: str) -> models.Client:
+    """#514 O-4/O-5: map a third-party provider identity to a client.
+
+    Matching order: the provider's own user id first (stable across email
+    changes — the provider's verified email is only ever the tiebreaker),
+    then the provider's verified email. A first-time login with no matching
+    client registers a new one directly — the provider's verified email
+    stands in for the usual ClientTemp + email-verification step (O-5).
+    The provider + provider user id are recorded on the client either way
+    (O-4). No email-verification-code flow is involved at all.
+    """
+    identity = db.scalar(
+        select(models.ClientIdentity)
+        .where(
+            (models.ClientIdentity.provider == provider)
+            & (models.ClientIdentity.providerUserId == provider_user_id)
+        )
+    )
+
+    if identity is not None:
+        client = get_client(db=db, client_id=identity.clientId)
+        if client is not None:
+            return client
+
+    client = get_client_by_email(db=db, email_address=email_address.lower())
+    if client is None:
+        client = models.Client(
+            firstName=first_name.lower(),
+            lastName=last_name.lower(),
+            emailAddress=email_address.lower()
+        )
+        db.add(client)
+        db.commit()
+
+    db.add(models.ClientIdentity(
+        clientId=client.id,
+        provider=provider,
+        providerUserId=provider_user_id
+    ))
+    db.commit()
+
+    return client
+
+
 def get_client_by_email(db: Session, email_address: str) -> models.Client:
+    # #518 E-1: normalise here, not at the call sites, and compare
+    # case-insensitively — a hypothetical mixed-case stored email is still
+    # found by a lowercase lookup, and callers can no longer footshoot each
+    # other. The CI unique index guarantees at most one such row.
     client = db.scalar(
         select(models.Client)
-        .where(models.Client.emailAddress == email_address)
+        .where(func.lower(models.Client.emailAddress) == email_address.lower())
     )
 
     return client
@@ -181,15 +230,20 @@ def get_potential_client_matches(db: Session, first_name: str | None, last_name:
     return potential_matches
 
 
-def update_client(db: Session, client_id: UUID, new_first_name: str, new_last_name: str, new_email_address: str | None = None):
+def update_client(db: Session, client_id: UUID, new_first_name: str, new_last_name: str, new_email_address: str | None = None, new_email_notifications_enabled: bool | None = None):
     client = get_client(db=db, client_id=client_id)
     client.firstName = new_first_name.lower()
     client.lastName = new_last_name.lower()
 
+    # #515 E-7: the client's own opt-out for the "we replied" chat nudge
+    # emails. None = leave the stored value untouched.
+    if new_email_notifications_enabled is not None:
+        client.emailNotificationsEnabled = new_email_notifications_enabled
+
     if new_email_address is not None:
         if db.scalar(
                 select(models.Client)
-                .where(models.Client.emailAddress == new_email_address.lower())
+                .where(func.lower(models.Client.emailAddress) == new_email_address.lower())  # #518 E-1
                 .where(models.Client.id != client_id)
         ) is not None:
             raise HTTPException(

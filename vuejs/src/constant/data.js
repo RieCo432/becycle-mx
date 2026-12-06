@@ -36,6 +36,12 @@ export const topMenu = [
     ],
   },
   {
+    title: 'Chat',
+    icon: 'heroicons-outline:chat',
+    link: '/chat',
+    show: ['client', 'user'],
+  },
+  {
     title: 'Book Appointment',
     icon: 'heroicons-outline:calendar',
     link: '/appointments/book',
@@ -187,6 +193,18 @@ export const topMenu = [
         childtitle: 'Basic Settings',
         childicon: 'heroicons-outline:cog-6-tooth',
         childlink: '/admin/basic-settings',
+        show: ['user'],
+      },
+      {
+        childtitle: 'LLM Settings',
+        childicon: 'heroicons-outline:chat-bubble-left-right',
+        childlink: '/admin/llm-settings',
+        show: ['user'],
+      },
+      {
+        childtitle: 'AI Replies',
+        childicon: 'heroicons-outline:eye',
+        childlink: '/admin/ai-replies',
         show: ['user'],
       },
       {

@@ -3,10 +3,12 @@ from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, Depends, Body, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from starlette import status
 import app.crud as crud
 import app.dependencies as dep
 import app.schemas as schemas
+from app.services.llm_agent import list_models, build_dynamic_block
 
 settings = APIRouter(
     tags=["settings"],
@@ -107,31 +109,6 @@ async def delete_contract_type(
     return crud.delete_contract_type(db=db, contract_type_id=contract_type_id)
 
 
-@settings.post("/settings/expense-types")
-async def add_expense_type(
-        new_expense_type: schemas.ExpenseType,
-        db: Session = Depends(dep.get_db)
-) -> schemas.ExpenseType:
-    return crud.add_expense_type(db=db, new_expense_type=new_expense_type)
-
-
-@settings.delete("/settings/expense-types/{expense_type_id}")
-async def delete_expense_type(
-        expense_type_id: str,
-        db: Session = Depends(dep.get_db)
-) -> schemas.ExpenseType:
-    return crud.delete_expense_type(db=db, expense_type_id=expense_type_id)
-
-
-@settings.patch("/settings/expense-types/{expense_type_id}")
-async def update_expense_type(
-        expense_type_id: str,
-        description: Annotated[str, Body(embed=True)],
-        db: Session = Depends(dep.get_db)
-) -> schemas.ExpenseType:
-    return crud.update_expense_type(db=db, expense_type_id=expense_type_id, description=description)
-
-
 @settings.patch("/settings/about-us")
 async def update_about_us(
         new_about_us: schemas.AboutUs,
@@ -181,4 +158,81 @@ async def get_funds(db: Session = Depends(dep.get_db)) -> list[schemas.Fund]:
     return crud.get_all_funds(db=db)
 
 # TODO: need some endpoints for adding and disabling funds
+
+
+@settings.get("/settings/llm")
+async def get_llm_settings(db: Session = Depends(dep.get_db)) -> schemas.LlmSettings:
+    return crud.get_llm_settings(db=db)
+
+
+@settings.put("/settings/llm")
+async def update_llm_settings(new_llm_settings: schemas.LlmSettings, db: Session = Depends(dep.get_db)) -> schemas.LlmSettings:
+    return crud.update_llm_settings(db=db, new_llm_settings=new_llm_settings)
+
+
+@settings.get("/settings/llm/models")
+async def get_llm_models() -> list[str]:
+    return await list_models()
+
+
+@settings.get("/settings/llm/prompt-preview")
+async def get_llm_prompt_preview(db: Session = Depends(dep.get_db)) -> schemas.LlmPromptPreview:
+    # #505: debugging aid — return the dynamic block exactly as it will be
+    # assembled from this site's database at call time (the part of the system
+    # prompt appended after the persona). Best-effort: an empty block means the
+    # site's database produced no sections, so the preview simply shows none.
+    block = build_dynamic_block(db)
+    return schemas.LlmPromptPreview(dynamicBlock=block, charCount=len(block))
+
+
+# --- #501: client-chat intents (the Agent's dispatch set + pre-formed replies) ---
+
+@settings.get("/settings/llm/intents")
+async def get_all_chat_intents(db: Session = Depends(dep.get_db)) -> list[schemas.ChatIntent]:
+    return crud.get_all_intents(db=db)
+
+
+@settings.post("/settings/llm/intents")
+async def create_chat_intent(
+        new_intent: schemas.ChatIntentCreate,
+        db: Session = Depends(dep.get_db)) -> schemas.ChatIntent:
+    try:
+        return crud.create_intent(db=db, data=new_intent)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"description": str(e)})
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"description": "An intent with that name already exists."})
+
+
+@settings.patch("/settings/llm/intents/{intent_id}")
+async def update_chat_intent(
+        intent_id: UUID,
+        updated_intent: schemas.ChatIntentUpdate,
+        db: Session = Depends(dep.get_db)) -> schemas.ChatIntent:
+    intent = crud.get_intent_by_id(db=db, intent_id=intent_id)
+    if intent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"description": "Intent not found."})
+    try:
+        return crud.update_intent(db=db, intent=intent, data=updated_intent)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"description": str(e)})
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"description": "An intent with that name already exists."})
+
+
+@settings.delete("/settings/llm/intents/{intent_id}")
+async def delete_chat_intent(intent_id: UUID, db: Session = Depends(dep.get_db)) -> None:
+    intent = crud.get_intent_by_id(db=db, intent_id=intent_id)
+    if intent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"description": "Intent not found."})
+    crud.delete_intent(db=db, intent=intent)
+
+
+@settings.get("/settings/llm/intents/fragments")
+async def list_chat_intent_fragments(db: Session = Depends(dep.get_db)) -> list[schemas.FragmentInfo]:
+    """The live-data fragments a reply template may reference, each with an example
+    computed from this shop's own data (the palette the Intents UI offers)."""
+    return crud.list_fragments(db=db)
 

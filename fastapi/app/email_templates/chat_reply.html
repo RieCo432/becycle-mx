@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <p>We have a reply waiting for you in the chat, and we know the chat window is not always open when one lands — so here it is in full:</p>
+    {% for reply in replies %}
+        <div style="background-color: #f3f4f6; border-radius: 8px; padding: 12px 16px; margin: 12px 0;">
+            <p style="white-space: pre-wrap; margin: 0;">{{ reply.body }}</p>
+            <p style="color: #6b7280; font-size: 12px; margin: 8px 0 0;">{{ reply.sentOn.strftime('%d %B %Y, %H:%M') }}</p>
+        </div>
+    {% endfor %}
+    <p style="text-align: center; margin: 24px 0;">
+        <a href="https://{{ env['DOMAIN'] }}/chat" style="background-color: #1d4ed8; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; display: inline-block;">View the conversation</a>
+    </p>
+    <p>
+        This email is from the {{ env['COMMON_NAME'] }} workshop, not an individual person —
+        the reply above was sent in our chat by one of our volunteers or by our workshop assistant.
+        If you would like to know how we use AI, it is explained on the "How we use AI" page in the chat.
+    </p>
+{% endblock %}

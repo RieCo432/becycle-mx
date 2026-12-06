@@ -1,7 +1,7 @@
 from typing import List
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import String, UUID, text, DateTime, Integer, Enum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -24,7 +24,7 @@ class Bike(Base):
     decals: Mapped[str] = mapped_column("decals", String(40), nullable=True, quote=False)
     serialNumber: Mapped[str] = mapped_column("serialnumber", String(40), nullable=False, quote=False)
     rfidTagSerialNumber: Mapped[str] = mapped_column("rfidtagserialnumber", String(24), nullable=True, quote=False)
-    createdOn: Mapped[datetime] = mapped_column("createdon", DateTime, nullable=False, default=datetime.utcnow(), server_default=text("(current_timestamp at time zone 'utc')"), quote=False)
+    createdOn: Mapped[datetime] = mapped_column("createdon", DateTime, nullable=False, default=lambda _: datetime.now(timezone.utc), server_default=text("(current_timestamp at time zone 'utc')"), quote=False)
     roughValue: Mapped[int] = mapped_column("roughvalue", Integer, nullable=True, quote=False)
     disposition: Mapped[Disposition] = mapped_column("disposition", Enum(Disposition, native_enum=True), nullable=False, quote=False)
 
@@ -42,7 +42,24 @@ class Bike(Base):
     def colours_names_string(self) -> str:
         return " + ".join([c.name for c in self.colours])
 
+    # `contractPhotoIds` (a mapping from each of this bike's contract UUIDs to
+    # the list of photo UUIDs attached to that contract, determined through
+    # ContractPhoto) is populated on the instance by
+    # `app.crud.bikes.attach_bike_contract_photo_ids`, which every serializing endpoint
+    # calls before returning. It deliberately performs NO lazy loading here:
+    # pydantic reads this attribute during response serialization, and it is
+    # exactly a lazy load at that point that triggered the #415 segfault.
+    @property
+    def contractPhotoIds(self) -> dict[UUID, list[UUID]]:
+        return self.__dict__.get("contractPhotoIds", {})
+
+    @contractPhotoIds.setter
+    def contractPhotoIds(self, value: dict[UUID, list[UUID]]) -> None:
+        self.__dict__["contractPhotoIds"] = {contract_id: list(photo_ids) for contract_id, photo_ids in value.items()}
+
     def __eq__(self, other: dict):
+        if not isinstance(other, dict):
+            return NotImplemented
         return all([
             str(self.id) == str(other.get("id", None)),
             str(self.make) == str(other.get("make", None)),

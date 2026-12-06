@@ -1,6 +1,6 @@
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, BackgroundTasks
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 import app.crud as crud
 import app.dependencies as dep
@@ -22,11 +22,16 @@ async def get_client_me(client: Annotated[models.Client, Depends(dep.get_current
 
 @clients_me.patch("/clients/me")
 async def update_client_me(
-        new_names: schemas.ClientChangeName,
+        new_details: schemas.ClientUpdate,
         client: Annotated[models.Client, Depends(dep.get_current_client)],
         db: Session = Depends(dep.get_db)) -> schemas.Client:
 
-    client = crud.update_client(db=db, client_id=client.id, new_first_name=new_names.firstName, new_last_name=new_names.lastName)
+    client = crud.update_client(
+        db=db,
+        client_id=client.id,
+        new_first_name=new_details.firstName,
+        new_last_name=new_details.lastName,
+        new_email_notifications_enabled=new_details.emailNotificationsEnabled)
 
     return client
 
@@ -57,21 +62,17 @@ async def get_my_appointments(
 async def request_appointment(
         appointment_request_data: schemas.AppointmentRequest,
         client: Annotated[models.Client, Depends(dep.get_current_client)],
-        email_tasks: BackgroundTasks,
         db: Session = Depends(dep.get_db)) -> schemas.Appointment:
 
-    appointment_create_data = schemas.AppointmentCreate(
-        typeId=appointment_request_data.typeId,
-        startDateTime=appointment_request_data.startDateTime,
-        notes=appointment_request_data.notes,
-        clientId=client.id
+    return crud.request_appointment(
+        db=db,
+        appointment_data=schemas.AppointmentCreate(
+            typeId=appointment_request_data.typeId,
+            startDateTime=appointment_request_data.startDateTime,
+            notes=appointment_request_data.notes,
+            clientId=client.id
+        )
     )
-
-    appointment = crud.create_appointment(db=db, appointment_data=appointment_create_data)
-
-    email_tasks.add_task(appointment.send_request_received_email)
-
-    return appointment
 
 
 @clients_me.patch("/clients/me/appointments/{appointment_id}/cancel")
@@ -88,3 +89,11 @@ async def get_bike(
         db: Session = Depends(dep.get_db)
 ) -> schemas.Bike:
     return crud.get_bike(db=db, bike_id=bike_id)
+
+
+@clients_me.get("/clients/me/participant")
+async def client_get_my_participant(
+        client: models.Client = Depends(dep.get_current_client),
+        db: Session = Depends(dep.get_db)
+) -> schemas.Participant:
+    return crud.get_or_create_participant(db=db, entity=client)

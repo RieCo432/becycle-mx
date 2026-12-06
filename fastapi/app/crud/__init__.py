@@ -6,6 +6,7 @@ from .contracts import *
 from .depositExchanges import *
 from .roadSegments import *
 from .settings import *
+from .intents import *
 from .statistics import *
 from .users import *
 from .expenses import *
@@ -20,3 +21,5 @@ from .sales import *
 from .bugReports import *
 from .photos import *
 from .dashboards import *
+from .chats import *
+from .booking_flow import *

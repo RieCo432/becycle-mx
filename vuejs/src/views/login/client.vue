@@ -50,6 +50,53 @@
         <div
             class="content-box mt-14 border-t border-slate-100 dark:border-slate-700 -mx-6 px-6 pt-6"
         >
+          <!-- #514: third-party sign-in (Google, ...). Only enabled providers
+               are returned by the API, so only those show a button (O-6). -->
+          <div v-if="socialProviders.length > 0" class="mb-10">
+            <!-- #514: provider buttons stack vertically (full width), in every
+                 viewport — reads better with three providers than side-by-side. -->
+            <div class="grid grid-cols-1 gap-3">
+              <Button
+                  v-for="provider in socialProviders"
+                  :key="provider.provider"
+                  btnClass="btn-outline-dark"
+                  @click.prevent="loginWithProvider(provider.provider)"
+              >
+                <span class="inline-flex items-center gap-2">
+                  <!-- #514: the provider's brand mark, so the button reads as a
+                       sign-in at a glance. Official brand assets (see each file's
+                       header); add one branch per provider as they join. -->
+                  <img
+                      v-if="provider.provider === 'google'"
+                      src="@/assets/images/svg/google.svg"
+                      alt=""
+                      class="h-5 w-5"
+                  />
+                  <img
+                      v-if="provider.provider === 'microsoft'"
+                      src="@/assets/images/svg/microsoft.svg"
+                      alt=""
+                      class="h-5 w-5"
+                  />
+                  <img
+                      v-if="provider.provider === 'facebook'"
+                      src="@/assets/images/svg/facebook.svg"
+                      alt=""
+                      class="h-5 w-5"
+                  />
+                  Continue with {{ provider.name }}
+                </span>
+              </Button>
+            </div>
+            <div class="flex items-center gap-3 my-6">
+              <div class="h-px bg-slate-200 dark:bg-slate-600 flex-1"></div>
+              <span class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                or use an email code
+              </span>
+              <div class="h-px bg-slate-200 dark:bg-slate-600 flex-1"></div>
+            </div>
+          </div>
+
           <form @submit.prevent="submit" @keydown.enter="submit">
             <div v-if="stepNumber === 0">
               <div class="grid md:grid-cols-2 grid-cols-1 gap-5">
@@ -170,7 +217,7 @@ import TextInput from '@/components/TextInput/index.vue';
 import requests from '@/requests';
 import {useCredentialsStore} from '@/store/credentialsStore';
 import {useToast} from 'vue-toastification';
-import {computed, ref} from 'vue';
+import {computed, onMounted, ref} from 'vue';
 import * as yup from 'yup';
 import {useField, useForm} from 'vee-validate';
 import Button from '@/components/Button/index.vue';
@@ -203,6 +250,43 @@ export default {
     const exisitingClient = ref(false);
     const router = useRouter();
     const route = useRoute();
+
+    // #514: third-party sign-in. Only enabled providers come back from the
+    // API (O-6); the button click is a full-page redirect (API → provider →
+    // back), not an axios call.
+    const socialProviders = ref([]);
+    requests.getAuthProviders().then((response) => {
+      socialProviders.value = response.data;
+    }).catch(() => {
+      socialProviders.value = [];
+    });
+
+    const loginWithProvider = (provider) => {
+      const nextUrl = route.query.hasOwnProperty('nextUrl') ? route.query.nextUrl : '';
+      requests.loginWithProvider(provider, nextUrl);
+    };
+
+    // #514 O-7: a cancelled/failed provider sign-in lands back here with an
+    // oauth_error code — show a clear message and carry nextUrl forward.
+    onMounted(() => {
+      const oauthError = route.query.oauth_error;
+      if (!oauthError) return;
+
+      const messages = {
+        cancelled: 'Sign-in was cancelled. No account was created — please try again.',
+        org_restricted: 'That account’s organisation doesn’t allow this sign-in. Try a personal account instead.',
+        provider_unavailable: 'That sign-in option is not available right now.',
+        provider_rejected: 'Your account was not accepted by the provider. Please try again.',
+        provider_error: 'Something went wrong with the provider. Please try again.',
+        invalid_state: 'The sign-in session expired. Please try again.',
+        server_error: 'Something went wrong on our side. Please try again.',
+      };
+      toast.error(messages[oauthError] || 'Sign-in did not complete. Please try again.', {timeout: 5000});
+
+      const carriedNextUrl = route.query.nextUrl || route.query.next_url;
+      const next = carriedNextUrl ? `?nextUrl=${carriedNextUrl}` : '';
+      router.replace(`/clients/login${next}`);
+    });
 
     const emailSchema = yup.object().shape({
       emailAddress: yup.string().email().required(' Email is required. '),
@@ -321,6 +405,9 @@ export default {
     };
 
     return {
+      socialProviders,
+      loginWithProvider,
+
       emailAddress,
       emailAddressError,
 

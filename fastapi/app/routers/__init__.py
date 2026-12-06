@@ -3,7 +3,6 @@ from .appointments import appointments
 from .bikes import bikes
 from .clients import clients
 from .contracts import contracts
-from .depositExchanges import deposit_exchanges
 from .maps import maps
 from .public import public
 from .settings import settings
@@ -13,6 +12,7 @@ from .expenses import expenses
 from .groups import groups
 from .clientsMe import clients_me
 from .clientsPublic import public_clients
+from .authPublic import public_auth
 from .appointmentsPublic import appointments_public
 from .usersPublic import users_public
 from .crimeReports import crime_reports
@@ -24,3 +24,4 @@ from .sales import sales
 from .bugReports import bug_reports
 from .photos import photos
 from .dashboards import dashboards
+from .chats import chats

@@ -5,6 +5,8 @@ import os
 # independent of the PYTHONFAULTHANDLER environment variable.
 faulthandler.enable()
 
+from contextlib import asynccontextmanager
+
 import uvicorn
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,11 +16,31 @@ import app.routers as routers
 from app.database.db import engine, Base, SessionLocal
 from app.dependencies import get_db
 import app.crud as crud
+import app.scheduler as scheduler
+
+# The recurring jobs the app runs for the whole lifetime of the process.
+# As the cron jobs are migrated in-app (see app/scheduler.py), they join
+# this list - one Job each, no other wiring needed.
+PERIODIC_JOBS = [
+    # #515: nudge clients whose latest chat reply has sat unread for the
+    # configured threshold (CHAT_REPLY_EMAIL_UNREAD_THRESHOLD_MINUTES).
+    scheduler.Job(name="chat-reply-nudge", interval_seconds=60, func=crud.send_unread_reply_reminders),
+]
+
+
+@asynccontextmanager
+async def lifespan(app):
+    scheduler.start(PERIODIC_JOBS)
+    try:
+        yield
+    finally:
+        await scheduler.stop()
+
 
 if os.environ["PRODUCTION"] == "true":
-    app = FastAPI(dependencies=[Depends(get_db)], docs_url=None, redoc_url=None)
+    app = FastAPI(lifespan=lifespan, dependencies=[Depends(get_db)], docs_url=None, redoc_url=None)
 else:
-    app = FastAPI(dependencies=[Depends(get_db)])
+    app = FastAPI(lifespan=lifespan, dependencies=[Depends(get_db)])
 
 origins = [
     os.environ['CORS_ALLOW_ORIGIN']
@@ -34,6 +56,7 @@ app.add_middleware(
 
 app.include_router(routers.clients_me)
 app.include_router(routers.public_clients)
+app.include_router(routers.public_auth)
 app.include_router(routers.users_public)
 app.include_router(routers.public)
 app.include_router(routers.clients)
@@ -43,7 +66,6 @@ app.include_router(routers.contracts)
 app.include_router(routers.settings)
 app.include_router(routers.appointments)
 app.include_router(routers.appointments_public)
-app.include_router(routers.deposit_exchanges)
 app.include_router(routers.statistics)
 # app.include_router(routers.maps)
 app.include_router(routers.admin)
@@ -58,6 +80,7 @@ app.include_router(routers.sales)
 app.include_router(routers.bug_reports)
 app.include_router(routers.photos)
 app.include_router(routers.dashboards)
+app.include_router(routers.chats)
 
 
 

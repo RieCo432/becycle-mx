@@ -1,0 +1,9 @@
+<!-- Microsoft's official four-square brand mark (the asset from Microsoft's
+     own brand guidelines; four brand colours). Used on the #514 "Continue
+     with Microsoft" button; do not recolour. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <rect x="2" y="2" width="21" height="21" fill="#F25022"/>
+  <rect x="25" y="2" width="21" height="21" fill="#7FBA00"/>
+  <rect x="2" y="25" width="21" height="21" fill="#00A4EF"/>
+  <rect x="25" y="25" width="21" height="21" fill="#FFB900"/>
+</svg>

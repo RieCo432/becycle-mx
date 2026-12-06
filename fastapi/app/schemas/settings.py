@@ -76,6 +76,11 @@ class AboutUs(BaseModel):
     html: str
 
 
+# #511: the public "About our AI" disclosure — plain Markdown.
+class AiDisclosure(BaseModel):
+    content: str
+
+
 class FaqBase(BaseModel):
     question: str
     answer: str
@@ -87,3 +92,26 @@ class Faq(FaqBase):
 
 class UpdateFaq(FaqBase):
     active: bool
+
+
+class LlmSettings(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    model: str
+    systemPrompt: str | None
+    classificationPrompt: str | None
+    customerFreeForm: bool
+    debounceWindowSeconds: int
+    debounceBatchCap: int
+    # #511: the public "About our AI" disclosure (plain Markdown). Optional:
+    # clients that don't know the field omit it, and the crud skips a None
+    # value so such a save can't wipe the existing text.
+    aiDisclosure: str | None = None
+
+
+class LlmPromptPreview(BaseModel):
+    # #505: the dynamic block exactly as it will be assembled for the agent —
+    # the part of the system prompt built from this site's database at call
+    # time (see llm_agent.build_dynamic_block). Exposed for debugging: it shows
+    # the live, per-request content rather than anything cached.
+    dynamicBlock: str
+    charCount: int

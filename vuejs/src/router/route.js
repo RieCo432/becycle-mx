@@ -31,6 +31,17 @@ const routes = [
         component: () => import('@/views/privacyPolicy.vue'),
       },
       {
+        // #511: public "About our AI" disclosure page (no login required).
+        path: '/about-our-ai',
+        name: 'aboutOurAi',
+        meta: {
+          title: 'About our AI',
+          restrictTo: null,
+          selectNavPath: null,
+        },
+        component: () => import('@/views/aboutOurAi.vue'),
+      },
+      {
         path: '/me',
         name: 'Profile',
         meta: {
@@ -89,6 +100,19 @@ const routes = [
           selectNavPath: '/login',
         },
         component: () => import('@/views/login/client.vue'),
+      },
+      {
+        // #514: landing page for a completed (or failed) third-party sign-in —
+        // the API's OAuth callback redirects here with ?token= (or the
+        // frontend login page with ?oauth_error=).
+        path: '/clients/login/callback',
+        name: 'Client Login Callback',
+        meta: {
+          title: 'Client Login',
+          restrictTo: null,
+          selectNavPath: '/login',
+        },
+        component: () => import('@/views/login/clientCallback.vue'),
       },
       {
         path: '/users/me',
@@ -245,16 +269,6 @@ const routes = [
         component: () => import('@/views/finances/dashboards.vue'),
       },
       {
-        path: '/finances/expenses/submit', // TODO: this needs deleted
-        name: 'Submit Expense',
-        meta: {
-          title: 'Submit Expense',
-          restrictTo: ['user'],
-          selectNavPath: '/finances/expenses/submit',
-        },
-        component: () => import('@/views/finances/newExpense.vue'),
-      },
-      {
         path: '/finances/expenses/claim',
         name: 'Claim Expense',
         meta: {
@@ -263,16 +277,6 @@ const routes = [
           selectNavPath: '/finances/expenses/claim',
         },
         component: () => import('@/views/finances/newExpenseClaim.vue'),
-      },
-      {
-        path: '/finances/expenses/manage', // TODO: this needs deleted
-        name: 'Manage Expenses',
-        meta: {
-          title: 'Manage Expenses',
-          restrictTo: ['user'],
-          selectNavPath: '/finances/expenses/manage',
-        },
-        component: () => import('@/views/finances/manageExpenses.vue'),
       },
       {
         path: '/finances/expenses/claims/manage',
@@ -403,6 +407,26 @@ const routes = [
           selectNavPath: '/admin/basic-settings',
         },
         component: () => import('@/views/admin/basicSettings.vue'),
+      },
+      {
+        path: '/admin/llm-settings',
+        name: 'LLM Settings',
+        meta: {
+          title: 'LLM Settings',
+          restrictTo: ['user'],
+          selectNavPath: '/admin/llm-settings',
+        },
+        component: () => import('@/views/admin/llmSettings.vue'),
+      },
+      {
+        path: '/admin/ai-replies',
+        name: 'AI Replies',
+        meta: {
+          title: 'AI Replies',
+          restrictTo: ['user'],
+          selectNavPath: '/admin/ai-replies',
+        },
+        component: () => import('@/views/admin/aiReplies.vue'),
       },
       {
         path: '/contracts/find-paper-contract',
@@ -543,6 +567,16 @@ const routes = [
           selectNavPath: '/crimereports',
         },
         component: () => import('@/views/crimereports/find.vue'),
+      },
+      {
+        path: '/chat',
+        name: 'Chat',
+        meta: {
+          title: 'Chat',
+          restrictTo: ['user', 'client'],
+          selectNavPath: '/chat',
+        },
+        component: () => import('@/views/chat/index.vue'),
       },
     ],
   },

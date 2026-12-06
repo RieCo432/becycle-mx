@@ -76,14 +76,15 @@ async def get_client(client_id: UUID,
 @clients.patch("/clients/{client_id}")
 async def update_client_full(
         client_id: UUID,
-        updated_client_data: schemas.ClientBase,
+        updated_client_data: schemas.ClientFullUpdate,
         db: Session = Depends(dep.get_db)
 ) -> schemas.Client:
     return crud.update_client(db=db,
                               client_id=client_id,
                               new_first_name=updated_client_data.firstName,
                               new_last_name=updated_client_data.lastName,
-                              new_email_address=updated_client_data.emailAddress)
+                              new_email_address=updated_client_data.emailAddress,
+                              new_email_notifications_enabled=updated_client_data.emailNotificationsEnabled)
 
 @clients.patch("/clients/{client_id}/anonymise")
 async def anonymise_client(
