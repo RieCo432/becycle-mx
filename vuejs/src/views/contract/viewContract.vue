@@ -517,6 +517,9 @@ export default {
         <div class="col-span-12 lg:col-span-4 gap-5">
           <Card title="Bike">
             <ContractBikeCardSkeleton v-if="loadingBike"></ContractBikeCardSkeleton>
+            <p v-else-if="!bike || !bike.id" class="text-slate-600 dark:text-slate-300">
+              No bike has been assigned to this contract yet.
+            </p>
             <template v-else>
               <div class="grid grid-cols-12 h-full gap-5">
                 <div class="col-span-12 col-start-1">

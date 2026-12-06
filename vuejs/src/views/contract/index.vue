@@ -63,10 +63,16 @@ export default {
       requests.getContract(this.$route.params.contractId)
         .then((response) => {
           this.contract = response.data;
-          requests.getBike(this.contract.bikeId).then((response) => {
-            this.bike = response.data;
+          if (this.contract.bikeId) {
+            requests.getBike(this.contract.bikeId).then((response) => {
+              this.bike = response.data;
+              this.loadingBike = false;
+            });
+          } else {
+            // A draft contract has no bike yet (bikeId is null) — don't fetch
+            // one, and resolve the loader so the page doesn't hang on the skeleton.
             this.loadingBike = false;
-          });
+          }
           requests.getClient(this.contract.clientId).then((response) => {
             this.client = response.data;
             this.loadingClient = false;
