@@ -1,6 +1,5 @@
 <script setup>
 
-import Radio from '@/components/Radio/index.vue';
 import ComboboxTextInput from '@/components/ComboboxTextInput/ComboboxTextInput.vue';
 import TextInput from '@/components/TextInput/index.vue';
 import Checkbox from '@/components/Checkbox/index.vue';
@@ -30,7 +29,7 @@ const props = defineProps({
   },
 });
 
-const bikeToBeLinked = ref(null);
+const bikeSuggestions = ref([]);
 
 const makeSuggestions = ref([]);
 const modelSuggestions = ref([]);
@@ -149,8 +148,8 @@ onMounted(() => {
     serialNumber.value = props.contract.bike.serialNumber;
     bikePhotoTaken.value = props.contract.bikeId != null;
     stickerOnBike.value = props.contract.bikeId != null;
-    bikeToBeLinked.value = props.contract.bike;
     matchWithBikeId.value = props.contract.bikeId;
+    bikeSuggestions.value = [props.contract.bike];
 
     fetchMakeSuggestions();
     fetchModelSuggestions();
@@ -168,8 +167,8 @@ watch(props.contract, async (newValue) => {
     serialNumber.value = newValue.bike.serialNumber;
     bikePhotoTaken.value = newValue.bikeId != null;
     stickerOnBike.value = newValue.bikeId != null;
-    bikeToBeLinked.value = newValue.bike;
     matchWithBikeId.value = newValue.bike.id;
+    bikeSuggestions.value = [newValue.bike];
 
     fetchMakeSuggestions();
     fetchModelSuggestions();
@@ -179,7 +178,7 @@ watch(props.contract, async (newValue) => {
 });
 
 watch(make, async (newValue) => {
-  tryMatchingBike();
+  tryMatchingBikeDebounced();
   levenshtein.filterSort(makeSuggestions.value, make.value, 4)
     .then((result) => {
       filteredMakeSuggestions.value = result.slice(0, 6);
@@ -187,7 +186,7 @@ watch(make, async (newValue) => {
 });
 
 watch(model, async (newValue) => {
-  tryMatchingBike();
+  tryMatchingBikeDebounced();
   levenshtein.filterSort(modelSuggestions.value, model.value, 4)
     .then((result) => {
       filteredModelSuggestions.value = result.slice(0, 6);
@@ -195,7 +194,7 @@ watch(model, async (newValue) => {
 });
 
 watch(serialNumber, async (newValue) => {
-  tryMatchingBike();
+  tryMatchingBikeDebounced();
   levenshtein.filterSort(serialNumberSuggestions.value, serialNumber.value, 4)
     .then((result) => {
       filteredSerialNumberSuggestions.value = result.slice(0, 6);
@@ -203,10 +202,15 @@ watch(serialNumber, async (newValue) => {
 });
 
 watch(colours, async (newValue) => {
-  tryMatchingBike();
+  tryMatchingBikeDebounced();
   filterAndSortColourSuggestions();
 });
 
+
+function selectionHeading() {
+  if (bikeSuggestions.value.length === 1) return 'Use this bike, or create a new one?';
+  return 'Which bike is this — or create a new one?';
+}
 
 function tryMatchingBike() {
   if (make.value &&
@@ -214,19 +218,58 @@ function tryMatchingBike() {
     model.value &&
     model.value !== '' &&
     colours.value &&
-    colours.value.length > 0 &&
-    serialNumber.value &&
-    serialNumber.value !== '') {
-    requests.findBike(make.value, model.value, colours.value.map((c) => c.hex).join('|'), serialNumber.value)
+    colours.value.length > 0) {
+    const serial = (serialNumber.value && serialNumber.value !== '') ? serialNumber.value : null;
+    requests.findBikes(make.value, model.value, null, colours.value.map((c) => c.hex), serial, [])
       .then((response) => {
-        bikeToBeLinked.value = response.data;
+        const candidates = response.data || [];
+        bikeSuggestions.value = candidates;
+        // If the currently selected candidate is no longer in the results, drop the
+        // selection so the volunteer has to re-choose (a candidate or "Create New Bike").
+        // A deliberate "Create New Bike" choice is always preserved.
+        if (matchWithBikeId.value && matchWithBikeId.value !== 'new' &&
+            !candidates.some((b) => b.id === matchWithBikeId.value)) {
+          matchWithBikeId.value = '';
+        }
       })
-      .catch((error) => {
-        if (error.response.status === 404) {
-          bikeToBeLinked.value = null;
+      .catch(() => {
+        bikeSuggestions.value = [];
+        if (matchWithBikeId.value && matchWithBikeId.value !== 'new') {
+          matchWithBikeId.value = '';
         }
       });
+  } else {
+    bikeSuggestions.value = [];
   }
+}
+const tryMatchingBikeDebounced = debounce(tryMatchingBike, 500, {leading: false, trailing: true});
+
+watch(matchWithBikeId, (newId) => {
+  if (newId && newId !== 'new') {
+    const selected = bikeSuggestions.value.find((b) => b.id === newId);
+    if (!selected) return;
+    // Populate the details with the selected bike's actual data so the form
+    // matches the bike being linked (and satisfies the required-serial rule
+    // without the volunteer knowing it). Mirrors how onMounted fills the form
+    // from a contract's existing bike, including the "Add New" flags.
+    make.value = selected.make;
+    makeNotInList.value = !makeSuggestions.value.includes(selected.make);
+    model.value = selected.model;
+    modelNotInList.value = !modelSuggestions.value.includes(selected.model);
+    colours.value = selected.colours ?? [];
+    decals.value = selected.decals ?? '';
+    serialNumber.value = selected.serialNumber ?? '';
+  }
+  // Selecting "Create a new bike" leaves every field as-is — the volunteer
+  // creates the new bike with whatever is in the form and edits as needed.
+});
+
+function selectBike(id) {
+  matchWithBikeId.value = id;
+}
+
+function selectNewBike() {
+  matchWithBikeId.value = 'new';
 }
 
 function fetchMakeSuggestions() {
@@ -330,11 +373,11 @@ if (route.query.bikeId) {
     .then((response) => {
       const draft = props.contract;
       draft.bike = response.data;
-      bikeToBeLinked.value = response.data;
       emit('update:draft', draft);
       makeSuggestions.value.push(response.data.make);
       modelSuggestions.value.push(response.data.model);
       matchWithBikeId.value = response.data.id;
+      bikeSuggestions.value = [response.data];
     })
     .catch((error) => {
       toast.error(error.response.data.detail.description, {timeout: 5000});
@@ -351,13 +394,13 @@ function goBack() {
 
 <template>
   <form @submit.prevent="submit" @keydown.enter="() => {}">
-    <div class="grid grid-cols-4 md:grid-cols-8 2xl:grid-cols-12 gap-5">
-      <div class="col-span-full row-start-1">
-        <h4 class="text-base text-slate-800 dark:text-slate-300 mb-6">
-          Enter the bike's details
-        </h4>
-      </div>
-      <div class="col-span-4 2xl:col-span-8 grid grid-cols-6 2xl:grid-cols-12 gap-5">
+    <div class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5 items-start">
+      <div class="col-span-full md:col-span-1 grid grid-cols-6 gap-5">
+        <div class="col-span-full">
+          <h4 class="text-base text-slate-800 dark:text-slate-300 mb-2">
+            Enter the bike's details
+          </h4>
+        </div>
         <div class="col-span-4">
           <ComboboxTextInput
             :allow-new="makeNotInList"
@@ -414,7 +457,7 @@ function goBack() {
             @click.prevent="() => {modelNotInList = !modelNotInList}"
           />
         </div>
-        <div class="col-span-6 2xl:row-span-6">
+        <div class="col-span-6">
           <ComboboxColourPicker
             :suggestions="filteredColoursSuggestions"
             :selected-callback="selectColours"
@@ -476,35 +519,64 @@ function goBack() {
           <ErrorMessage name="stickerOnBike" :error="stickerOnBikeError" class="text-danger-500"/>
         </div>
       </div>
-      <div class="col-span-4 grid grid-cols-12 gap-5">
-        <div class="col-span-full row-span-6">
+      <!-- The whole column is the scroll area: bounded height + overflow, so many
+           matches scroll within it instead of stretching the page. The cards stay as
+           direct grid children — the context BikeOverviewCard's h-full layout expects. -->
+      <div class="col-span-full md:col-span-1 2xl:col-span-2 grid grid-cols-12 gap-5 max-h-[70vh] overflow-y-auto pr-1 custom-scrollbar">
+        <div v-if="bikeSuggestions.length > 0" class="col-span-full">
+          <h5 class="text-base text-slate-800 dark:text-slate-300 mb-2">{{ selectionHeading() }}</h5>
+        </div>
+
+        <!-- One selectable detail card per matched bike (replaces the old text radios).
+             The v-for renders nothing when there are no matches, so no empty placeholder. -->
+        <div
+            v-for="bike in bikeSuggestions"
+            :key="bike.id"
+            role="radio"
+            tabindex="0"
+            :aria-checked="String(matchWithBikeId) === String(bike.id)"
+            :class="[
+              'col-span-full 2xl:col-span-6 overflow-hidden rounded-lg cursor-pointer transition border-2',
+              String(matchWithBikeId) === String(bike.id)
+                ? 'border-primary-500'
+                : 'border-transparent hover:border-slate-300 dark:hover:border-slate-600'
+            ]"
+            @click="selectBike(bike.id)"
+            @keydown.enter="selectBike(bike.id)"
+            @keydown.space.prevent="selectBike(bike.id)">
           <BikeOverviewCard
-            :bike="bikeToBeLinked"
+            :bike="bike"
             :bike-search="{
                             make: make,
                             model: model,
                             decals: decals,
                             colours: colours,
                             serialNumber: serialNumber
-                          }"/>
+                          }"
+            no-title/>
         </div>
-        <div class="col-span-6">
-          <h5 class="text-base text-slate-800 dark:text-slate-300 mb-6">Use this bike or create new?</h5>
-          <Radio
-            v-if="bikeToBeLinked"
-            label="Use this bike"
-            class="mb-5"
-            name="matchWithBikeId"
-            v-model="matchWithBikeId"
-            :value="bikeToBeLinked.id"
-          />
-          <Radio
-            label="Create New Bike"
-            class="mb-5"
-            name="matchWithBikeId"
-            v-model="matchWithBikeId"
-            value="new"
-          />
+
+        <!-- "Create a new bike" — always an option, even when candidates are shown above. -->
+        <div
+            class="col-span-full"
+            role="radio"
+            tabindex="0"
+            :aria-checked="matchWithBikeId === 'new'"
+            :class="[
+              'rounded-lg cursor-pointer transition border border-dashed',
+              matchWithBikeId === 'new'
+                ? 'border-success-500 ring-1 ring-success-500'
+                : 'border-slate-300 dark:border-slate-600 hover:border-slate-400 dark:hover:border-slate-500'
+            ]"
+            @click="selectNewBike()"
+            @keydown.enter="selectNewBike()"
+            @keydown.space.prevent="selectNewBike()">
+          <div class="px-4 py-6 text-center text-base font-medium text-slate-700 dark:text-slate-200">
+            Create a new bike
+          </div>
+        </div>
+
+        <div class="col-span-full">
           <ErrorMessage name="matchWithBikeId" :error="matchWithBikeIdError" class="text-danger-500"/>
         </div>
       </div>
