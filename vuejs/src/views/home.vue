@@ -203,7 +203,6 @@
 import requests from '@/requests';
 import Card from '@/components/Card';
 import DashButton from '@/components/Button/index.vue';
-import {useCredentialsStore} from '@/store/credentialsStore';
 import {useThemeSettingsStore} from '@/store/themeSettings';
 import {Calendar} from 'v-calendar';
 import 'v-calendar/style.css';
@@ -470,9 +469,6 @@ export default {
         }).render('#donate-button');
       });
     }
-  },
-  created() {
-    this.loadAsync('https://app.termly.io/resource-blocker/cfac8041-9e2d-4f64-9c8b-1ba418ea07a1?autoBlock=on');
   },
 };
 

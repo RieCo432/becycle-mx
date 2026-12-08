@@ -11,7 +11,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint --ext .js,.vue --ignore-path .gitignore --fix src"
+    "lint": "eslint --fix src",
+    "static:privacy": "node scripts/generate-static-privacy.mjs"
   },
   "dependencies": {
     "@amcharts/amcharts5": "^5.1.3",
