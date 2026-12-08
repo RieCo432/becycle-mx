@@ -44,6 +44,7 @@
     />
   </main>
   <BugReportModal @bugReportSubmitted="bugReportSubmitted"/>
+  <CookieBanner />
 </template>
 <script>
 import Breadcrumbs from '@/components/Breadcrumbs';
@@ -54,6 +55,7 @@ import Sidebar from '../components/Sidebar/';
 import window from '@/mixins/window';
 import MobileSidebar from '@/components/Sidebar/MobileSidebar.vue';
 import BugReportModal from '@/components/Modal/BugReportModal.vue';
+import CookieBanner from '@/components/CookieBanner/index.vue';
 
 export default {
   mixins: [window],
@@ -65,6 +67,7 @@ export default {
     Settings,
     Breadcrumbs,
     MobileSidebar,
+    CookieBanner,
   },
   methods: {
     switchHeaderClass() {
