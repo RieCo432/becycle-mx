@@ -31,6 +31,26 @@ const routes = [
         component: () => import('@/views/privacyPolicy.vue'),
       },
       {
+        path: '/privacy-policy/community',
+        name: 'communityPrivacyPolicy',
+        meta: {
+          title: 'Community Privacy Policy',
+          restrictTo: null,
+          selectNavPath: '/privacy-policy',
+        },
+        component: () => import('@/views/communityPrivacyPolicy.vue'),
+      },
+      {
+        path: '/privacy-policy/volunteer',
+        name: 'volunteerPrivacyPolicy',
+        meta: {
+          title: 'Volunteer Privacy Policy',
+          restrictTo: null,
+          selectNavPath: '/privacy-policy',
+        },
+        component: () => import('@/views/volunteerPrivacyPolicy.vue'),
+      },
+      {
         // #511: public "About our AI" disclosure page (no login required).
         path: '/about-our-ai',
         name: 'aboutOurAi',
